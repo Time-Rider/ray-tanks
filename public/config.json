@@ -1,0 +1,38 @@
+{
+  "match": {
+    "durationSeconds": 0
+  },
+  "arena": {
+    "width": 1200,
+    "height": 720,
+    "obstacleCount": 14,
+    "obstacleMinRadius": 40,
+    "obstacleMaxRadius": 65,
+    "obstacleMinVertices": 4,
+    "obstacleMaxVertices": 7,
+    "placementAttempts": 500,
+    "clearance": 16
+  },
+  "tank": {
+    "radius": 17,
+    "speed": 135,
+    "reverseSpeed": 90,
+    "turnSpeed": 2.8,
+    "respawnSeconds": 3,
+    "spawnProtectionSeconds": 0.7
+  },
+  "laser": {
+    "maxBounces": 3,
+    "cooldownSeconds": 3,
+    "visibleSeconds": 0.3,
+    "pointsPerHit": 100
+  },
+  "bots": {
+    "count": 3,
+    "tactical": 0,
+    "decisionMinSeconds": 0.7,
+    "decisionMaxSeconds": 2.1,
+    "aimChance": 0.7,
+    "aimErrorRadians": 0.18
+  }
+}

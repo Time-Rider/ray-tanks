@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#090e18" />
+    <title>Ray Tansk — Ricochet Arena</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Ray Tansk home">
+          <span class="brand-mark"><span></span></span>
+          <span>RAY <span class="brand-accent">TANSK</span><small>RICOCHET ARENA</small></span>
+        </a>
+        <div class="top-status"><span class="live-dot"></span> SYSTEM ONLINE <span class="status-divider">/</span> <span id="arena-number">ARENA 01</span></div>
+        <div class="top-actions">
+          <button id="settings-button" class="button button-quiet" type="button" aria-label="Settings" disabled>⚙ <span>SETTINGS</span></button>
+          <button id="pause-button" class="button button-quiet" type="button" disabled>Ⅱ <span>PAUSE</span></button>
+          <button id="new-button" class="button button-outline" type="button" disabled><span>↻</span> NEW ARENA</button>
+        </div>
+      </header>
+      <main class="layout">
+        <section class="game-column" aria-label="Game arena">
+          <div class="section-heading">
+            <div><div class="eyebrow"><span class="cyan-dot"></span> LIVE SIMULATION <span class="slash">//</span> FREE FOR ALL</div>
+              <h1>THE <em>RICOCHET</em> ARENA<span class="title-dot">.</span></h1>
+              <p>Every angle is an opportunity. Make your shot count.</p>
+            </div>
+            <div class="match-status"><span class="match-icon">⌁</span><span>MATCH STATUS<strong id="match-status">IN PROGRESS</strong></span></div>
+          </div>
+          <div class="arena-frame">
+            <div class="arena-top"><span><span class="cyan-dot"></span> COMBAT ZONE <span class="muted"> / SECTOR 01</span></span><span class="match-timer">TIME <strong id="match-timer" aria-label="Time remaining">UNLIMITED</strong></span><span class="arena-top-right">● LIVE FEED <span class="muted"> &nbsp; ◇ VECTOR ENGINE</span></span></div>
+            <div class="canvas-wrap">
+              <canvas id="game" aria-label="Top-down tank combat arena"></canvas>
+              <div id="overlay" class="overlay hidden"><div><span id="overlay-kicker" class="overlay-kicker">SIMULATION HALTED</span><h2 id="overlay-title">PAUSED</h2><p id="overlay-message">Press P or pause to resume.</p></div></div>
+              <div id="error" class="error hidden" role="alert"></div>
+            </div>
+            <div class="arena-bottom"><span>▣ &nbsp; TOP-DOWN VIEW</span><span id="arena-info">GENERATING ARENA...</span><span><span class="cyan-dot"></span> ENGINE ACTIVE</span></div>
+          </div>
+          <div class="under-arena"><span><span class="key-icon">✦</span> TIP <span class="tip-copy">Use the walls to hit enemies around corners.</span></span><span class="muted">BUILT FOR THE PERFECT ANGLE <span class="cyan">↗</span></span></div>
+        </section>
+        <aside class="sidebar">
+          <section class="panel score-panel">
+            <div class="panel-heading"><div><div class="eyebrow">THE COMPETITION</div><h2>LEADERBOARD</h2></div><span class="panel-symbol">▥</span></div>
+            <div class="table-head"><span>RANK / PILOT</span><span>SCORE</span></div>
+            <div id="leaderboard" class="leaderboard"></div>
+            <div class="panel-footer"><span><span class="live-dot"></span> LIVE RANKINGS</span><span id="pilot-count">4 PILOTS</span></div>
+          </section>
+          <section class="panel controls-panel">
+            <div class="panel-heading"><div><div class="eyebrow">FIELD GUIDE</div><h2>CONTROLS</h2></div><span class="panel-symbol">⌘</span></div>
+            <div class="control-row"><div class="keys"><kbd>↑</kbd><div><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div></div><div><strong>MOVE &amp; STEER</strong><small>Arrow keys or WASD</small></div></div>
+            <div class="control-row"><div class="keys"><kbd class="space-key">SPACE</kbd></div><div><strong>FIRE LASER</strong><small id="cooldown-label">3 sec cooldown</small></div></div>
+            <div class="control-row"><div class="keys"><kbd>P</kbd></div><div><strong>PAUSE GAME</strong><small>Take a breather</small></div></div>
+          </section>
+          <section class="intel-card"><div class="intel-icon">✧</div><div><div class="eyebrow">TACTICAL INTEL</div><p>Beams ricochet <strong id="bounce-label">3 times</strong> before they dissipate. Think beyond the straight line.</p></div></section>
+          <div class="sidebar-foot">RAY TANSK <span> // </span> VECTOR COMBAT SYSTEM <span>✳</span></div>
+        </aside>
+      </main>
+      <footer class="page-footer"><span>© RAY TANSK <span class="muted"> / </span> ALL SYSTEMS OPERATIONAL</span><span>DESIGNED FOR THE GEOMETRY OF COMBAT <span class="cyan">✳</span></span></footer>
+    </div>
+    <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
+      <form id="settings-form" novalidate>
+        <div class="settings-header">
+          <div><div class="eyebrow">SIMULATION PARAMETERS</div><h2 id="settings-title">SETTINGS</h2></div>
+          <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">×</button>
+        </div>
+        <p id="settings-description" class="settings-description">Changes apply to a new arena and reset scores. Settings last until you reload this page.</p>
+        <div id="settings-fields" class="settings-fields"></div>
+        <p id="settings-error" class="settings-error hidden" role="alert"></p>
+        <div class="settings-actions">
+          <button id="settings-reset" class="button button-quiet" type="button">RESTORE DEFAULTS</button>
+          <span class="settings-spacer"></span>
+          <button id="settings-cancel" class="button button-quiet" type="button">CANCEL</button>
+          <button class="button button-outline" type="submit">APPLY &amp; RESTART</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
