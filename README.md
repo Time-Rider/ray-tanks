@@ -20,9 +20,10 @@ so opening `index.html` directly as a file will not work.
 ## Deployment
 
 In the repository's **Settings > Pages**, set the build and deployment source
-to **GitHub Actions**. Pushes to `main` then build and deploy the app; the
-workflow can also be started manually from the Actions tab. The default Pages
-URL is `https://time-rider.github.io/ray-tanks/`.
+to **GitHub Actions**. Pushes to `main` run unit and Chromium end-to-end tests
+before building and deploying the app; the workflow can also be started
+manually from the Actions tab. The default Pages URL is
+`https://time-rider.github.io/ray-tanks/`.
 
 ## Play
 
@@ -84,8 +85,9 @@ candidates are tried.
 ## Tests
 
 Run `npm test` for geometry, reflection, generation, movement, scoring, cooldown,
-and respawn tests. Reflection tests generate 9,600 distinct integer-vector
-cases with exact rational expected results at runtime.
+and respawn tests, with Node.js coverage for the files loaded by the tests.
+Reflection tests generate 9,600 distinct integer-vector cases with exact
+rational expected results at runtime.
 
 Run `npm run coverage` for an in-memory V8 coverage report of those unit tests.
 The report includes all TypeScript files directly under `src`: unloaded modules
@@ -96,10 +98,13 @@ modules only, and block ranges are not the same as conventional branch
 coverage. Playwright browser tests are not included. No coverage report or test
 results are written to disk; unset `NODE_V8_COVERAGE` before running it.
 
-For browser tests, run `npx playwright install chromium webkit` once and then
-`npm run playwright`. Playwright tests Chromium and WebKit (Safari's browser
-engine), starts its own local server on port 4178, and prints results without
-retaining test artifacts or last-run results.
+For browser tests, run `npx playwright install chromium` once and then
+`npm run playwright`. Playwright tests Chromium, starts its own local server
+on port 4178, and prints results without retaining test artifacts or last-run
+results.
+
+Use npm 11 when updating `package-lock.json` so the platform-specific Rollup
+packages retain their Linux `libc` metadata.
 
 This proof of concept does not implement online multiplayer, a map editor,
 power-ups, or alternate match and camera modes.
