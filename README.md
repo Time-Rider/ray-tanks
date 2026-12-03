@@ -20,11 +20,13 @@ so opening `index.html` directly as a file will not work.
 ## Deployment
 
 In the repository's **Settings > Pages**, set the build and deployment source
-to **GitHub Actions**. Pushes to `main` run unit and end-to-end tests before
-building and deploying the app; the workflow can also be started manually
-from the Actions tab. End-to-end tests prefer Chromium, falling back to Firefox
-or WebKit if Chromium is unsupported. Other installation failures stop the
-deployment. The default Pages URL is
+to **GitHub Actions**. Pushes to `main` run separate build, unit-test, and
+end-to-end-test jobs; deployment waits for all three. The workflow can also be
+started manually from the Actions tab. The end-to-end job reuses cached npm
+dependencies when available, but still installs browser system dependencies
+on the fresh runner. Tests prefer Chromium, falling back to Firefox or WebKit
+if Chromium is unsupported. Other installation failures stop deployment. The
+default Pages URL is
 `https://time-rider.github.io/ray-tanks/`.
 
 ## Play
@@ -95,7 +97,9 @@ For browser tests, run `npm run e2e`. This installs and uses Chromium when
 supported, or tries Firefox and WebKit if the platform does not support it.
 Set `PLAYWRIGHT_BROWSER` to `chromium`, `firefox`, or `webkit` to select a
 specific browser. Tests start a local server on port 4178 and do not retain
-artifacts.
+artifacts. The Playwright VS Code extension also starts the server for each
+test run using the workspace settings. Local runs reuse any server already
+listening on port 4178; ensure it is this app.
 
 On Debian or Ubuntu, install system libraries first with
 `npm run e2e:install -- --with-deps` (this may require administrator access).

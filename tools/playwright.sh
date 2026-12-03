@@ -3,6 +3,11 @@ set -euo pipefail
 
 install_only=false
 install_deps=false
+skip_install=false
+if [[ ${1:-} == "--skip-install" ]]; then
+  skip_install=true
+  shift
+fi
 if [[ ${1:-} == "--install-only" ]]; then
   install_only=true
   shift
@@ -21,6 +26,14 @@ case ${PLAYWRIGHT_BROWSER:-} in
   chromium|firefox|webkit) browsers=("$PLAYWRIGHT_BROWSER") ;;
   *) echo "Unsupported Playwright browser: $PLAYWRIGHT_BROWSER" >&2; exit 1 ;;
 esac
+
+if $skip_install; then
+  if [[ -z ${PLAYWRIGHT_BROWSER:-} ]]; then
+    echo "Set PLAYWRIGHT_BROWSER when skipping browser installation." >&2
+    exit 1
+  fi
+  exec npx --no-install playwright test "$@"
+fi
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT

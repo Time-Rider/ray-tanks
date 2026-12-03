@@ -27,22 +27,57 @@ jobs:
         run: npm ci
       - name: Build app
         run: npm run build -- --base=./
-      - name: Run unit tests
-        run: npm test
-      - name: Install a supported Playwright browser
-        id: browser
-        run: npm run e2e:install -- --with-deps
-      - name: Run end-to-end tests
-        run: npm run e2e
-        env:
-          PLAYWRIGHT_BROWSER: ${{ steps.browser.outputs.browser }}
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run unit tests
+        run: npm test
+
+  e2e-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Restore installed dependencies
+        id: dependencies
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: e2e-ubuntu-24.04-${{ runner.arch }}-node-22-${{ hashFiles('package.json', 'package-lock.json') }}
+      - name: Install dependencies
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Build app
+        run: npm run build -- --base=./
+      - name: Install a supported Playwright browser
+        id: browser
+        run: npm run e2e:install -- --with-deps
+      - name: Run end-to-end tests
+        run: npm run e2e -- --skip-install
+        env:
+          PLAYWRIGHT_BROWSER: ${{ steps.browser.outputs.browser }}
+
   deploy:
-    needs: build
+    needs: [build, unit-tests, e2e-tests]
     runs-on: ubuntu-latest
     permissions:
       pages: write

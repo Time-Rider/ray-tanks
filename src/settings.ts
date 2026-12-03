@@ -107,11 +107,29 @@ export class SettingsDialog {
       this.clearError();
     });
 
-    cancel.addEventListener("click", () => dialog.close());
+    let handledCloseEvents = 0;
+    const closeDialog = () => {
+      if (!dialog.open) {
+        return;
+      }
+      dialog.close();
+      handledCloseEvents++;
+      onClose();
+    };
 
-    close.addEventListener("click", () => dialog.close());
-
-    dialog.addEventListener("close", onClose);
+    cancel.addEventListener("click", closeDialog);
+    close.addEventListener("click", closeDialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeDialog();
+    });
+    dialog.addEventListener("close", () => {
+      if (handledCloseEvents > 0) {
+        handledCloseEvents--;
+      } else {
+        onClose();
+      }
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -125,7 +143,7 @@ export class SettingsDialog {
 
         const config = configFromValues(this.defaults, values);
         this.apply(config);
-        dialog.close();
+        closeDialog();
       } catch (problem) {
         this.error.textContent = problem instanceof Error ? problem.message : String(problem);
         this.error.classList.remove("hidden");

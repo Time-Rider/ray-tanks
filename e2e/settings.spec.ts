@@ -140,6 +140,34 @@ test("settings preserve a prior pause and keyboard input works in number fields"
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
 });
 
+test("a pause key immediately after closing settings is not overwritten", async ({ page }) => {
+  await page.keyboard.press("p");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const status = await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>("#settings-dialog")!;
+    const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve(), { once: true }));
+    dialog.querySelector<HTMLButtonElement>("#settings-cancel")!.click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true }));
+    await closed;
+    return document.querySelector("#match-status")!.textContent;
+  });
+  expect(status).toBe("IN PROGRESS");
+});
+
+test("a queued close event does not resume a reopened settings dialog", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const dialog = document.querySelector<HTMLDialogElement>("#settings-dialog")!;
+    const settings = document.querySelector<HTMLButtonElement>("#settings-button")!;
+    settings.click();
+    const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve(), { once: true }));
+    dialog.querySelector<HTMLButtonElement>("#settings-cancel")!.click();
+    settings.click();
+    await closed;
+    return { open: dialog.open, status: document.querySelector("#match-status")!.textContent };
+  });
+  expect(result).toEqual({ open: true, status: "PAUSED" });
+});
+
 test("applying arena dimensions resizes the rendered canvas", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });

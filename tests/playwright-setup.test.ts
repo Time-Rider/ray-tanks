@@ -80,3 +80,9 @@ test("an explicitly selected browser is used without falling back", () => {
   assert.match(result.calls[0], /^install:webkit:/);
   assert.match(result.calls[1], /^test:webkit:/);
 });
+
+test("browser installation can be skipped for an already selected browser", () => {
+  const result = runSetup("success", ["--skip-install", "--workers=1"], "chromium");
+  assert.equal(result.status, 0);
+  assert.deepEqual(result.calls, ["test:chromium:--no-install playwright test --workers=1"]);
+});
