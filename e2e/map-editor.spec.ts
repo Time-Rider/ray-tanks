@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { validateConfig } from "../src/config.ts";
+import { defaultSpacing } from "../src/map-playability.ts";
 
 const STORAGE_KEY = "ray-tansk.maps";
+const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 
 function editor(page: Page) {
   return {
@@ -557,8 +561,9 @@ test("maps are checked for cut-off areas and unplayable maps are not saved", asy
   await drawPolygon(page, barB);
   await expect(check.title).toHaveText("NOT PLAYABLE");
   await expect(check.box).toHaveAttribute("data-state", "unplayable");
+  const opening = Math.ceil(2 * (defaults.tank.radius + defaultSpacing(defaults.tank.radius)) / 5) * 5;
   await expect(check.detail).toHaveText("1 area is cut off from the rest of the map, so tanks cannot reach every part " +
-    "of it. Cut-off areas are shaded red. Connect them with openings at least 45 map units wide (a grid square is " +
+    `of it. Cut-off areas are shaded red. Connect them with openings at least ${opening} map units wide (a grid square is ` +
     "60) or fill them with polygons. The map cannot be saved until it is playable.");
   await page.mouse.move(0, 0);
   const [red, green, , alpha] = await pixel(ui.area, { x: 120, y: 100 });

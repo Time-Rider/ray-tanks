@@ -20,8 +20,8 @@ function wallWithGap(gap: number): Vector[][] {
   return [rect(590, 0, 610, top), rect(590, top + gap, 610, MAP_HEIGHT)];
 }
 
-function check(polygons: Vector[][]) {
-  const report = analyzePlayability(polygons, radius);
+function check(polygons: Vector[][], tankRadius = radius) {
+  const report = analyzePlayability(polygons, tankRadius);
   return { report, problem: playabilityProblem(report) };
 }
 
@@ -57,7 +57,7 @@ test("openings narrower than a tank block passage and wider ones connect", () =>
 });
 
 test("diagonal corridors of the advertised width connect", () => {
-  // Two long parallel diagonal bars crossing the whole map height, 45 units apart (measured perpendicular).
+  // Two long parallel diagonal bars crossing the whole map height, separated by the advertised opening.
   const opening = 2 * (radius + defaultSpacing(radius));
   const offset = opening * Math.SQRT2;
   const bar = (shift: number): Vector[] => [
@@ -131,15 +131,15 @@ test("a step that would brush a polygon corner is blocked even when both positio
   // Walls leave a corridor exactly one sample row wide (y = 402.5). A spike in the lower wall points at the
   // midpoint between the samples at x = 302.5 and x = 307.5: both are just over `radius` from its tip, but a
   // tank sliding between them would pass 16.9 units from it.
-  assert.equal(radius, 17, "the geometry below is worked out for the default tank radius");
-  assert.equal(defaultSpacing(radius), 5);
+  const tankRadius = 17;
+  assert.equal(defaultSpacing(tankRadius), 5);
   const upper = rect(0, 300, MAP_WIDTH, 384);
   const lower = (tipY: number): Vector[] => [
     { x: 0, y: 421 }, { x: 300, y: 421 }, { x: 305, y: tipY }, { x: 310, y: 421 }, { x: MAP_WIDTH, y: 421 },
     { x: MAP_WIDTH, y: 500 }, { x: 0, y: 500 }
   ];
   // Above the walls, the corridor, and below the walls.
-  assert.equal(check([upper, lower(421)]).report.areaSizes.length, 3);
+  assert.equal(check([upper, lower(421)], tankRadius).report.areaSizes.length, 3);
   // The spike splits the corridor in two.
-  assert.equal(check([upper, lower(419.4)]).report.areaSizes.length, 4);
+  assert.equal(check([upper, lower(419.4)], tankRadius).report.areaSizes.length, 4);
 });

@@ -86,8 +86,8 @@ well under a second), and shows the result above the edit area. Areas that are
 cut off, such as a corner sealed by polygons whose gaps are too narrow for a
 tank, or a map with no room for a tank at all, are shaded red, and the map
 cannot be saved until it is fixed: connect cut-off areas with openings at least
-45 map units wide, or fill them with polygons. The check samples tank positions
-every 5 map units, so openings only slightly wider than a tank (34 units) may
+50 map units wide, or fill them with polygons. The check samples tank positions
+every 5 map units, so openings only slightly wider than a tank (40 units) may
 still count as blocked. The editor checks for the default settings; the game
 checks again with the current Settings before each match on a custom map.
 

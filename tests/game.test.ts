@@ -185,6 +185,8 @@ test("movement cannot tunnel through a polygon even with a long update", () => {
 test("hit awards points, shooter survives, cooldown and respawn use configured times", () => {
   const game = new Game({
     ...config,
+    tank: { ...config.tank, respawnSeconds: 2.5 },
+    laser: { ...config.laser, cooldownSeconds: 1.5 },
     bots: {
       ...config.bots,
       count: 1
@@ -205,12 +207,14 @@ test("hit awards points, shooter survives, cooldown and respawn use configured t
   assert.equal(bot.alive, false);
   assert.equal(player.score, config.laser.pointsPerHit);
   assert.equal(game.fire(player), false);
-  game.update(config.tank.respawnSeconds - 0.1, controls);
+  game.update(game.config.laser.cooldownSeconds - 0.1, controls);
   assert.equal(bot.alive, false);
   assert.ok(player.cooldown > 0);
   game.update(0.11, controls);
-  assert.equal(bot.alive, true);
   assert.equal(player.cooldown, 0);
+  assert.equal(bot.alive, false);
+  game.update(game.config.tank.respawnSeconds - game.config.laser.cooldownSeconds, controls);
+  assert.equal(bot.alive, true);
   assert.equal(game.fire(player), true);
 });
 
