@@ -15,18 +15,18 @@
     "clearance": 16
   },
   "tank": {
-    "radius": 17,
+    "radius": 20,
     "speed": 135,
     "reverseSpeed": 90,
     "turnSpeed": 2.8,
-    "respawnSeconds": 3,
-    "spawnProtectionSeconds": 0.7
+    "respawnSeconds": 2.5,
+    "spawnProtectionSeconds": 2
   },
   "laser": {
     "maxBounces": 3,
     "cooldownSeconds": 3,
     "visibleSeconds": 0.3,
-    "pointsPerHit": 100
+    "pointsPerHit": 1
   },
   "bots": {
     "count": 3,
