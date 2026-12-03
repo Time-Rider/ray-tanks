@@ -17,6 +17,13 @@ Open the local URL printed by Vite. For a production build, run
 `npm run build`, then `npm run preview`. Configuration is fetched over HTTP,
 so opening `index.html` directly as a file will not work.
 
+## Deployment
+
+In the repository's **Settings > Pages**, set the build and deployment source
+to **GitHub Actions**. Pushes to `main` then build and deploy the app; the
+workflow can also be started manually from the Actions tab. The default Pages
+URL is `https://time-rider.github.io/ray-tanks/`.
+
 ## Play
 
 - **Up/down arrows** or **W/S**: drive forward/backward.
