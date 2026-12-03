@@ -35,7 +35,10 @@ default Pages URL is
 - **Left/right arrows** or **A/D**: turn the tank.
 - **Space**: fire (hold to fire whenever the cooldown expires).
 - **P** or the pause button: pause/resume.
-- **New arena**: regenerate the map and reset the scores.
+- **New arena**: regenerate the map and reset the scores. On a custom map the
+  button reads **Restart map** and replays the same layout.
+- **Map**: choose **Generated arena** (a new random layout each time) or one of
+  the maps saved in the map editor. Choosing a map starts a new match on it.
 
 Each beam instantly travels until it hits another tank or reaches the wall
 after its configured number of reflections. It cannot hit its shooter, even
@@ -46,6 +49,63 @@ period. Bots can hit each other as well as the player.
 The optional match timer counts down during play and pauses with the game.
 When time expires, the highest-scoring tank (or tied tanks) is announced and
 play stops. Start a new arena to play again. The default of 0 is unlimited.
+
+## Map editor
+
+Open **Map editor** from the game's top bar (or go to `map-editor.html`). It
+manages a library of maps stored in this browser's local storage under the
+`ray-tansk.maps` key:
+
+- **Saved maps**: choose a map to edit.
+- **New map**: start an unsaved map; it is stored only when saved.
+- **Map name**: required, at most 60 characters, and unique (ignoring case).
+- **Save map** (or Enter in the name field): store the map's name and
+  polygons, creating it if it is new.
+- **Delete map**: remove the selected map after confirmation.
+
+Below the library is the edit area, a grid in map units sized like the default
+1200 × 720 arena. A label above it describes the active tool and how to use it.
+
+- **Draw polygon** (pencil): click to place points; each point is joined to the
+  previous one. Right-click anywhere in the area to close the polygon (joining
+  the last point to the first); it needs at least 3 points. Esc cancels the
+  unfinished polygon. Every polygon must be a simple shape that does not
+  overlap, touch, or enclose another polygon: points inside or on another
+  polygon, edges that cross or touch any edge, points on top of another point,
+  and closings that would surround an existing polygon are rejected with an
+  explanation. The preview line turns red where a point cannot be placed.
+- **Delete polygon** (eraser): click a polygon to remove it.
+
+Completed polygons are drawn with the game's own obstacle renderer, so they
+look exactly as they will in the arena (colours, outline, texture, and shadow).
+
+Maps must be playable with the default settings from `config.json`: tanks of
+the default size must be able to reach every open area. The editor checks this
+whenever a polygon is completed or deleted and when a map is opened (it takes
+well under a second), and shows the result above the edit area. Areas that are
+cut off, such as a corner sealed by polygons whose gaps are too narrow for a
+tank, or a map with no room for a tank at all, are shaded red, and the map
+cannot be saved until it is fixed: connect cut-off areas with openings at least
+45 map units wide, or fill them with polygons. The check samples tank positions
+every 5 map units, so openings only slightly wider than a tank (34 units) may
+still count as blocked. The editor checks for the default settings; the game
+checks again with the current Settings before each match on a custom map.
+
+Click the active tool again to put it down. Polygons are saved with the map;
+an unfinished polygon is not saved until it is closed. Switching maps or
+leaving the page with unsaved changes or an unfinished polygon asks for
+confirmation. If the stored map data cannot be read, the editor reports it and
+disables editing instead of overwriting it. Maps saved by the earlier
+name-only editor (storage version 1) load with no polygons.
+
+Saved maps appear in the game's **Map** selector (maps saved in another tab
+appear without reloading). A custom map's rectangle is the outer wall and its
+polygons are the obstacles; arena size and obstacle settings only affect
+generated arenas. Before each match the map is checked again with the current
+tank radius and bot count, and spread-out spawn points are chosen. If the map
+is not playable with those settings (for example, larger tanks no longer fit
+through its openings, or there is no room for every tank), the reason is shown
+and the current match continues.
 
 ## Configuration
 
@@ -62,7 +122,7 @@ defaults; no settings are stored on disk or in browser storage.
 | Section | Settings |
 | --- | --- |
 | `match` | `durationSeconds`, with 0 for an unlimited match |
-| `arena` | `width`, `height`, obstacle count, minimum/maximum radius and vertex count, placement attempts, and clearance |
+| `arena` | `width`, `height`, minimum/maximum obstacle count, radius, and vertex count, placement attempts, and clearance |
 | `tank` | radius, forward/reverse speed, turn speed, respawn delay, and spawn protection |
 | `laser` | maximum reflections, shot cooldown, beam visibility duration, and points per hit |
 | `bots` | count, decision interval range, chance to aim at an opponent, and aim error |
@@ -72,24 +132,39 @@ obstacle-aware pathfinding and direct or single-bounce aimed shots. A value of
 `0` retains the original random bot behavior. Tactical navigation uses an
 approximate grid, so bots may still need to reposition in narrow spaces.
 
-Very crowded combinations may prevent arena generation or tank placement; the
-game reports this rather than starting with fewer obstacles or tanks. If the
+Very crowded combinations may prevent arena generation or tank placement. If
+an arena cannot fit its randomly drawn obstacle count, it keeps the obstacles
+it placed as long as they reach the minimum count; otherwise the game reports
+the problem rather than starting with too few obstacles or tanks. If the
 configuration cannot be loaded or the renderer fails, an error is shown and
 the game controls are disabled; correct the issue and reload the page.
 
 The generator varies the angled arena boundary and obstacle shapes, preferring
-placements that divide large open spaces into corridors. The default obstacle
-count, sizes, and clearance support this layout; fewer or smaller obstacles
-leave more open space. A sampled navigation grid checks tank-sized connections
-before each obstacle is accepted, and spawn points are spaced apart in the
-connected area. Because this is a sampled check, very narrow traversable
-spaces may be rejected. The configured placement-attempt limit bounds how many
-candidates are tried.
+placements that divide large open spaces into corridors. Each arena gets a
+random number of obstacles within the configured count range. Each obstacle is
+a random polygon that may be convex or concave: an irregular blob, possibly
+with notches, bites, or cracks cut into it, or a bent stroke with random turns
+and thickness, which can resemble an L, U, V, S, or hook. Triangles and sharp
+spikes also occur. Each obstacle gets a random number of corners within the
+configured vertex range and a random radius within the configured radius
+range; it touches a circle of that radius without extending past it. Outlines
+never cross themselves, and cracks and thin parts stay wide enough to see.
+Obstacles never touch: the gap between any two obstacles, and between an
+obstacle and the arena edge, is at least a tank's diameter plus the clearance,
+so every gap can be driven through. Spacing is measured between the actual
+outlines, so part of one obstacle may reach into a notch of another. The
+default obstacle count, sizes, and clearance support this layout; fewer or
+smaller obstacles leave more open space. A sampled navigation grid checks
+tank-sized connections before each obstacle is accepted, and spawn points are
+spaced apart in the connected area. Because this is a sampled check, very
+narrow traversable spaces may be rejected. The configured placement-attempt
+limit bounds how many candidates are tried.
 
 ## Tests
 
 Run `npm test` for geometry, reflection, generation, movement, scoring, cooldown,
-and respawn tests, with Node.js coverage for the files loaded by the tests.
+respawn, map storage, polygon editing, and map playability tests, with Node.js
+coverage for the files loaded by the tests.
 Reflection tests generate 9,600 distinct integer-vector cases with exact
 rational expected results at runtime.
 
@@ -107,6 +182,5 @@ GitHub Actions uses this setup on Ubuntu 24.04; macOS does not need that step.
 
 Use npm 11 when updating `package-lock.json` so the platform-specific Rollup
 packages retain their Linux `libc` metadata.
-
-This proof of concept does not implement online multiplayer, a map editor,
-power-ups, or alternate match and camera modes.
+This proof of concept does not implement online multiplayer, power-ups, or
+alternate match and camera modes.

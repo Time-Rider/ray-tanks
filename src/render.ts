@@ -1,7 +1,7 @@
 import type { Game, Tank } from "./game.ts";
 import type { Vector } from "./geometry.ts";
 
-function polygon(ctx: CanvasRenderingContext2D, points: Vector[]): void {
+function polygon(ctx: CanvasRenderingContext2D, points: readonly Vector[]): void {
   ctx.beginPath();
 
   points.forEach((point, index) => {
@@ -46,6 +46,43 @@ function drawTank(ctx: CanvasRenderingContext2D, tank: Tank, radius: number): vo
   ctx.fillStyle = tank.color;
   ctx.fillText(tank.id === 0 ? "▾ YOU" : tank.name, tank.position.x, tank.position.y - radius - 13);
   ctx.restore();
+}
+
+/**
+ * Draws obstacles as the game shows them: a drop shadow, fill, outline, and a faint diagonal texture.
+ * Sizes are in arena units and the texture is anchored to the arena, so an obstacle looks the same wherever
+ * it is drawn. Shared with the map editor.
+ */
+export function drawObstacles(
+  ctx: CanvasRenderingContext2D, obstacles: readonly (readonly Vector[])[], width: number, height: number
+): void {
+  for (const obstacle of obstacles) {
+    ctx.save();
+    ctx.translate(4, 6);
+    polygon(ctx, obstacle);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+    ctx.fill();
+    ctx.restore();
+    polygon(ctx, obstacle);
+    ctx.fillStyle = "#263b47";
+    ctx.fill();
+    ctx.strokeStyle = "#638087";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(148, 198, 196, 0.08)";
+    ctx.lineWidth = 1;
+
+    for (let x = -height; x < width + height; x += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + height, height);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
 }
 
 export function render(canvas: HTMLCanvasElement, game: Game): void {
@@ -121,33 +158,7 @@ export function render(canvas: HTMLCanvasElement, game: Game): void {
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  for (const obstacle of obstacles) {
-    ctx.save();
-    ctx.translate(4, 6);
-    polygon(ctx, obstacle);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
-    ctx.fill();
-    ctx.restore();
-    polygon(ctx, obstacle);
-    ctx.fillStyle = "#263b47";
-    ctx.fill();
-    ctx.strokeStyle = "#638087";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.save();
-    ctx.clip();
-    ctx.strokeStyle = "rgba(148, 198, 196, 0.08)";
-    ctx.lineWidth = 1;
-
-    for (let x = -height; x < width + height; x += 12) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + height, height);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }
+  drawObstacles(ctx, obstacles, width, height);
 
   for (const beam of game.beams) {
     if (beam.points.length < 2) {

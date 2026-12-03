@@ -99,6 +99,13 @@ button {
   padding: 11px 15px;
   transition: border-color .2s, color .2s, background .2s;
 }
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  text-decoration: none;
+}
 .button:hover, .button:focus-visible {
   border-color: #6df4dc;
   color: #6df4dc;
@@ -157,6 +164,38 @@ h1 em {
   color: #819395;
   margin-top: 10px;
   font-size: 12px;
+}
+.heading-side {
+  display: flex;
+  align-items: end;
+  gap: 28px;
+}
+.map-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 240px;
+}
+.map-picker select {
+  width: 100%;
+  padding: 9px;
+  color: #e5f5f0;
+  background: #0c151d;
+  border: 1px solid #3a5055;
+  border-radius: 0;
+  font: 12px "DM Mono", monospace;
+}
+.map-picker select:focus-visible {
+  outline: 1px solid #6df4dc;
+  border-color: #6df4dc;
+}
+.map-picker select:disabled {
+  opacity: .45;
+}
+.map-choice-error {
+  color: #ffb3ab;
+  font-size: 11px;
+  line-height: 1.45;
 }
 .match-status {
   display: flex;
@@ -616,6 +655,13 @@ kbd {
   }
   .match-status {
     display: none;
+  }
+  .section-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .map-picker {
+    width: 100%;
   }
   .arena-top-right .muted, .arena-bottom span:last-child, .under-arena > span:last-child {
     display: none;

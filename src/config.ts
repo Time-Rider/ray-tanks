@@ -5,7 +5,8 @@ export interface GameConfig {
   arena: {
     width: number;
     height: number;
-    obstacleCount: number;
+    obstacleMinCount: number;
+    obstacleMaxCount: number;
     obstacleMinRadius: number;
     obstacleMaxRadius: number;
     obstacleMinVertices: number;
@@ -81,12 +82,21 @@ export const configFields: readonly ConfigField[] = [
   },
   {
     group: "arena",
-    key: "obstacleCount",
-    label: "Obstacle count",
+    key: "obstacleMinCount",
+    label: "Minimum obstacle count",
     min: 0,
     max: 40,
     integer: true,
-    description: "Number of randomly generated obstacles."
+    description: "Fewest obstacles in an arena. Each arena gets a random count within the range."
+  },
+  {
+    group: "arena",
+    key: "obstacleMaxCount",
+    label: "Maximum obstacle count",
+    min: 0,
+    max: 40,
+    integer: true,
+    description: "Most obstacles in an arena. Crowded arenas may end up with fewer, but never below the minimum."
   },
   {
     group: "arena",
@@ -140,7 +150,7 @@ export const configFields: readonly ConfigField[] = [
     min: 0,
     max: 200,
     unit: "units",
-    description: "Extra space reserved around obstacles and arena edges."
+    description: "Extra width, beyond a tank's diameter, kept free between obstacles and between obstacles and the arena edge."
   },
   {
     group: "tank",
@@ -320,7 +330,8 @@ export function validateConfig(value: unknown): GameConfig {
     }
   }
 
-  if (config.arena.obstacleMinRadius > config.arena.obstacleMaxRadius ||
+  if (config.arena.obstacleMinCount > config.arena.obstacleMaxCount ||
+    config.arena.obstacleMinRadius > config.arena.obstacleMaxRadius ||
     config.arena.obstacleMinVertices > config.arena.obstacleMaxVertices ||
     config.bots.decisionMinSeconds > config.bots.decisionMaxSeconds) {
     throw new Error("Configuration minimums must not exceed maximums.");

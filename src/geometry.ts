@@ -50,14 +50,14 @@ export const reflect = (direction: Vector, normal: Vector): Vector => {
   return subtract(direction, scale(unitNormal, 2 * dot(direction, unitNormal)));
 };
 
-export function edges(polygon: Vector[]): Segment[] {
+export function edges(polygon: readonly Vector[]): Segment[] {
   return polygon.map((point, index) => ({
     a: point,
     b: polygon[(index + 1) % polygon.length]
   }));
 }
 
-export function pointInPolygon(point: Vector, polygon: Vector[]): boolean {
+export function pointInPolygon(point: Vector, polygon: readonly Vector[]): boolean {
   let inside = false;
 
   for (const { a, b } of edges(polygon)) {

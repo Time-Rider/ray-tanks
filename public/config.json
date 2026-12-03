@@ -5,12 +5,13 @@
   "arena": {
     "width": 1200,
     "height": 720,
-    "obstacleCount": 14,
-    "obstacleMinRadius": 40,
-    "obstacleMaxRadius": 65,
-    "obstacleMinVertices": 4,
-    "obstacleMaxVertices": 7,
-    "placementAttempts": 500,
+    "obstacleMinCount": 10,
+    "obstacleMaxCount": 20,
+    "obstacleMinRadius": 30,
+    "obstacleMaxRadius": 85,
+    "obstacleMinVertices": 3,
+    "obstacleMaxVertices": 12,
+    "placementAttempts": 1000,
     "clearance": 16
   },
   "tank": {

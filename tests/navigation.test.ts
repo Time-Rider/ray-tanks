@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { edges, type Vector } from "../src/geometry.ts";
 import { findPath, isPathClear } from "../src/navigation.ts";
+import { pathClearsWalls } from "../src/arena-collision.ts";
 import type { Arena } from "../src/arena.ts";
 
 const boundary = [
@@ -205,4 +206,13 @@ test("tank radius determines whether a route can pass close to an obstacle", () 
   assert.ok(path);
   assert.ok(path.length > 1);
   assert.deepEqual(path.at(-1), goal);
+});
+
+test("routes along the line of a wall respect the tank radius", () => {
+  const arena = makeArena([obstacle]);
+  const start = { x: 100, y: 60 };
+  assert.equal(pathClearsWalls(arena, start, { x: 135, y: 60 }, 4), true);
+  assert.equal(pathClearsWalls(arena, start, { x: 135, y: 60 }, 6), false);
+  assert.equal(pathClearsWalls(arena, start, { x: 150, y: 60 }, 1), false);
+  assert.equal(pathClearsWalls(arena, { x: 20, y: 60 }, { x: 60, y: 60 }, 10), true);
 });

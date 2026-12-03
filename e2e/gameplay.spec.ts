@@ -6,7 +6,8 @@ async function prepareSoloGame(page: Page): Promise<void> {
     const response = await route.fetch();
     const config = validateConfig(await response.json());
     config.bots.count = 0;
-    config.arena.obstacleCount = 0;
+    config.arena.obstacleMinCount = 0;
+    config.arena.obstacleMaxCount = 0;
     await route.fulfill({ response, json: config });
   });
 

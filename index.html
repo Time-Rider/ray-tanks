@@ -15,6 +15,7 @@
         </a>
         <div class="top-status"><span class="live-dot"></span> SYSTEM ONLINE <span class="status-divider">/</span> <span id="arena-number">ARENA 01</span></div>
         <div class="top-actions">
+          <a id="map-editor-link" class="button button-quiet" href="map-editor.html" aria-label="Map editor">✎ <span>MAP EDITOR</span></a>
           <button id="settings-button" class="button button-quiet" type="button" aria-label="Settings" disabled>⚙ <span>SETTINGS</span></button>
           <button id="pause-button" class="button button-quiet" type="button" disabled>Ⅱ <span>PAUSE</span></button>
           <button id="new-button" class="button button-outline" type="button" disabled><span>↻</span> NEW ARENA</button>
@@ -27,7 +28,16 @@
               <h1>THE <em>RICOCHET</em> ARENA<span class="title-dot">.</span></h1>
               <p>Every angle is an opportunity. Make your shot count.</p>
             </div>
-            <div class="match-status"><span class="match-icon">⌁</span><span>MATCH STATUS<strong id="match-status">IN PROGRESS</strong></span></div>
+            <div class="heading-side">
+              <div class="map-picker">
+                <label class="eyebrow" for="map-choice">MAP</label>
+                <select id="map-choice" disabled>
+                  <option value="">Generated arena</option>
+                </select>
+                <p id="map-choice-error" class="map-choice-error hidden" role="alert"></p>
+              </div>
+              <div class="match-status"><span class="match-icon">⌁</span><span>MATCH STATUS<strong id="match-status">IN PROGRESS</strong></span></div>
+            </div>
           </div>
           <div class="arena-frame">
             <div class="arena-top"><span><span class="cyan-dot"></span> COMBAT ZONE <span class="muted"> / SECTOR 01</span></span><span class="match-timer">TIME <strong id="match-timer" aria-label="Time remaining">UNLIMITED</strong></span><span class="arena-top-right">● LIVE FEED <span class="muted"> &nbsp; ◇ VECTOR ENGINE</span></span></div>
@@ -65,7 +75,7 @@
           <div><div class="eyebrow">SIMULATION PARAMETERS</div><h2 id="settings-title">SETTINGS</h2></div>
           <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">×</button>
         </div>
-        <p id="settings-description" class="settings-description">Changes apply to a new arena and reset scores. Settings last until you reload this page.</p>
+        <p id="settings-description" class="settings-description">Changes apply to a new arena and reset scores. Settings last until you reload this page. Arena size and obstacle settings only affect generated arenas; custom maps keep their own layout.</p>
         <div id="settings-fields" class="settings-fields"></div>
         <p id="settings-error" class="settings-error hidden" role="alert"></p>
         <div class="settings-actions">
