@@ -20,9 +20,11 @@ so opening `index.html` directly as a file will not work.
 ## Deployment
 
 In the repository's **Settings > Pages**, set the build and deployment source
-to **GitHub Actions**. Pushes to `main` run unit and Chromium end-to-end tests
-before building and deploying the app; the workflow can also be started
-manually from the Actions tab. The default Pages URL is
+to **GitHub Actions**. Pushes to `main` run unit and end-to-end tests before
+building and deploying the app; the workflow can also be started manually
+from the Actions tab. End-to-end tests prefer Chromium, falling back to Firefox
+or WebKit if Chromium is unsupported. Other installation failures stop the
+deployment. The default Pages URL is
 `https://time-rider.github.io/ray-tanks/`.
 
 ## Play
@@ -89,19 +91,15 @@ and respawn tests, with Node.js coverage for the files loaded by the tests.
 Reflection tests generate 9,600 distinct integer-vector cases with exact
 rational expected results at runtime.
 
-Run `npm run coverage` for an in-memory V8 coverage report of those unit tests.
-The report includes all TypeScript files directly under `src`: unloaded modules
-count as uncovered lines. Its line metric includes nonblank lines that remain
-after TypeScript types are stripped; it is an approximation based on V8
-execution ranges. Function and V8 block-range percentages cover loaded
-modules only, and block ranges are not the same as conventional branch
-coverage. Playwright browser tests are not included. No coverage report or test
-results are written to disk; unset `NODE_V8_COVERAGE` before running it.
+For browser tests, run `npm run e2e`. This installs and uses Chromium when
+supported, or tries Firefox and WebKit if the platform does not support it.
+Set `PLAYWRIGHT_BROWSER` to `chromium`, `firefox`, or `webkit` to select a
+specific browser. Tests start a local server on port 4178 and do not retain
+artifacts.
 
-For browser tests, run `npx playwright install chromium` once and then
-`npm run playwright`. Playwright tests Chromium, starts its own local server
-on port 4178, and prints results without retaining test artifacts or last-run
-results.
+On Debian or Ubuntu, install system libraries first with
+`npm run e2e:install -- --with-deps` (this may require administrator access).
+GitHub Actions uses this setup on Ubuntu 24.04; macOS does not need that step.
 
 Use npm 11 when updating `package-lock.json` so the platform-specific Rollup
 packages retain their Linux `libc` metadata.

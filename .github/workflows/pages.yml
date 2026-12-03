@@ -14,19 +14,30 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
-      - run: npm run build -- --base=./
-      - uses: actions/upload-pages-artifact@v3
+      - name: Install dependencies
+        run: npm ci
+      - name: Build app
+        run: npm run build -- --base=./
+      - name: Run unit tests
+        run: npm test
+      - name: Install a supported Playwright browser
+        id: browser
+        run: npm run e2e:install -- --with-deps
+      - name: Run end-to-end tests
+        run: npm run e2e
+        env:
+          PLAYWRIGHT_BROWSER: ${{ steps.browser.outputs.browser }}
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
