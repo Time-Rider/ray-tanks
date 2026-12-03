@@ -1,4 +1,16 @@
-import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { test, expect, type Page } from "@playwright/test";
+
+const defaults = JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8"));
+
+// Each arena draws its obstacle count from the configured range.
+async function expectDefaultArenaInfo(page: Page): Promise<void> {
+  const info = page.locator("#arena-info");
+  await expect(info).toHaveText(/^\d+ OBSTACLES \/ 3 RICOCHETS$/);
+  const count = Number((await info.textContent())?.split(" ")[0]);
+  expect(count).toBeGreaterThanOrEqual(defaults.arena.obstacleMinCount);
+  expect(count).toBeLessThanOrEqual(defaults.arena.obstacleMaxCount);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -14,11 +26,11 @@ test("the game displays the Ray Tansk name", async ({ page }) => {
 });
 
 test("defaults load and the settings screen pauses the match", async ({ page }) => {
-  await expect(page.locator("#arena-info")).toHaveText("14 OBSTACLES / 3 RICOCHETS");
+  await expectDefaultArenaInfo(page);
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('input[type="number"]')).toHaveCount(26);
+  await expect(dialog.locator('input[type="number"]')).toHaveCount(27);
 
   for (const input of await dialog.locator('input[type="number"]').all()) {
     const descriptionId = await input.getAttribute("aria-describedby");
@@ -27,6 +39,8 @@ test("defaults load and the settings screen pauses the match", async ({ page }) 
   }
 
   await expect(dialog.getByLabel("Match duration")).toHaveAccessibleDescription(/0 for unlimited/);
+  await expect(dialog.getByLabel("Minimum obstacle count")).toHaveValue(String(defaults.arena.obstacleMinCount));
+  await expect(dialog.getByLabel("Maximum obstacle count")).toHaveValue(String(defaults.arena.obstacleMaxCount));
   await expect(dialog.getByLabel("Bot count")).toHaveValue("3");
   await expect(dialog.getByLabel("Shot cooldown")).toHaveValue("3");
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
@@ -92,11 +106,15 @@ test("cancel and restore defaults do not change the game until applied", async (
   await dialog.getByLabel("Bot count").fill("0");
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await settings.click();
+  await expect(dialog.getByLabel("Minimum obstacle count")).toHaveValue(String(defaults.arena.obstacleMinCount));
+  await expect(dialog.getByLabel("Maximum obstacle count")).toHaveValue(String(defaults.arena.obstacleMaxCount));
   await expect(dialog.getByLabel("Bot count")).toHaveValue("3");
   await dialog.getByLabel("Bot count").fill("1");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await settings.click();
   await dialog.getByRole("button", { name: "RESTORE DEFAULTS" }).click();
+  await expect(dialog.getByLabel("Minimum obstacle count")).toHaveValue(String(defaults.arena.obstacleMinCount));
+  await expect(dialog.getByLabel("Maximum obstacle count")).toHaveValue(String(defaults.arena.obstacleMaxCount));
   await expect(dialog.getByLabel("Bot count")).toHaveValue("3");
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await expect(page.locator(".score-row")).toHaveCount(2);
@@ -107,6 +125,7 @@ test("cancel and restore defaults do not change the game until applied", async (
 });
 
 test("invalid settings and impossible arenas report errors without replacing the match", async ({ page }) => {
+  const arenaInfo = await page.locator("#arena-info").textContent();
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await dialog.getByLabel("Bot count").fill("13");
@@ -122,7 +141,7 @@ test("invalid settings and impossible arenas report errors without replacing the
   await expect(dialog.getByRole("alert")).toContainText("Could only place");
   await expect(page.locator("#pilot-count")).toHaveText("4 PILOTS");
   await dialog.getByRole("button", { name: "CANCEL" }).click();
-  await expect(page.locator("#arena-info")).toHaveText("14 OBSTACLES / 3 RICOCHETS");
+  await expect(page.locator("#arena-info")).toHaveText(arenaInfo ?? "");
 });
 
 test("settings preserve a prior pause and keyboard input works in number fields", async ({ page }) => {
@@ -173,7 +192,8 @@ test("applying arena dimensions resizes the rendered canvas", async ({ page }) =
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await dialog.getByLabel("Arena width").fill("800");
   await dialog.getByLabel("Arena height").fill("600");
-  await dialog.getByLabel("Obstacle count").fill("0");
+  await dialog.getByLabel("Minimum obstacle count").fill("0");
+  await dialog.getByLabel("Maximum obstacle count").fill("0");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).not.toBeVisible();
   await expect.poll(() => page.locator("canvas").evaluate((canvas: HTMLCanvasElement) =>
@@ -202,7 +222,7 @@ test("repeatedly generated arenas remain playable", async ({ page }) => {
   for (let index = 0; index < 3; index++) {
     await page.getByRole("button", { name: "NEW ARENA" }).click();
     await expect(page.locator("#arena-number")).toHaveText(`ARENA 0${index + 2}`);
-    await expect(page.locator("#arena-info")).toHaveText("14 OBSTACLES / 3 RICOCHETS");
+    await expectDefaultArenaInfo(page);
     await expect(page.locator(".score-row")).toHaveCount(4);
     await expect(page.locator("#error")).toBeHidden();
   }
@@ -251,6 +271,8 @@ test("closing settings discards edits and preserves a previous pause", async ({ 
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await expect(page.locator(".score-row")).toHaveCount(4);
   await page.getByRole("button", { name: "Settings" }).click();
+  await expect(dialog.getByLabel("Minimum obstacle count")).toHaveValue(String(defaults.arena.obstacleMinCount));
+  await expect(dialog.getByLabel("Maximum obstacle count")).toHaveValue(String(defaults.arena.obstacleMaxCount));
   await expect(dialog.getByLabel("Bot count")).toHaveValue("3");
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await page.locator("#pause-button").click();

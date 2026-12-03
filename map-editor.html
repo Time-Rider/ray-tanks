@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#090e18" />
+    <title>Map Editor — Ray Tansk</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Ray Tansk home">
+          <span class="brand-mark"><span></span></span>
+          <span>RAY <span class="brand-accent">TANSK</span><small>RICOCHET ARENA</small></span>
+        </a>
+        <div class="top-status"><span class="live-dot"></span> MAP WORKSHOP <span class="status-divider">/</span> LOCAL STORAGE</div>
+        <div class="top-actions">
+          <a class="button button-outline" href="./" aria-label="Back to arena"><span>←</span> ARENA</a>
+        </div>
+      </header>
+      <main class="editor-layout">
+        <div class="section-heading">
+          <div><div class="eyebrow"><span class="cyan-dot"></span> ARENA WORKSHOP <span class="slash">//</span> SAVED IN THIS BROWSER</div>
+            <h1>MAP <em>EDITOR</em><span class="title-dot">.</span></h1>
+            <p>Create, rename, and delete maps stored in this browser.</p>
+          </div>
+        </div>
+        <section class="panel editor-panel" aria-labelledby="editor-panel-title">
+          <div class="panel-heading"><div><div class="eyebrow">MAP LIBRARY</div><h2 id="editor-panel-title">MAPS</h2></div><span id="map-count" class="map-count">0 SAVED</span></div>
+          <form id="map-form" class="editor-form" novalidate>
+            <div class="editor-fields">
+              <label class="settings-field editor-field">
+                <span>Saved maps</span>
+                <select id="map-select" disabled></select>
+              </label>
+              <label class="settings-field editor-field">
+                <span>Map name</span>
+                <input id="map-name" type="text" autocomplete="off" spellcheck="false" required disabled />
+              </label>
+            </div>
+            <p id="map-error" class="settings-error hidden" role="alert"></p>
+            <div class="settings-actions">
+              <button id="new-map" class="button button-quiet" type="button" disabled>+ NEW MAP</button>
+              <button id="delete-map" class="button button-quiet" type="button" disabled>DELETE MAP</button>
+              <span class="settings-spacer"></span>
+              <span id="map-status" class="map-status" role="status"></span>
+              <button id="save-map" class="button button-outline" type="submit" disabled>SAVE MAP</button>
+            </div>
+          </form>
+        </section>
+        <section class="panel edit-panel" aria-labelledby="edit-panel-title">
+          <div class="panel-heading"><div><div class="eyebrow">MAP CANVAS</div><h2 id="edit-panel-title">EDIT AREA</h2></div><span id="polygon-count" class="map-count">0 POLYGONS</span></div>
+          <div class="edit-workspace">
+            <div class="edit-toolbar" role="toolbar" aria-label="Drawing tools">
+              <button id="draw-polygon" class="button tool-button" type="button" aria-label="Draw polygon" aria-pressed="false" title="Draw polygon" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5l4 4L9 19l-6 2 2-6z" /><path d="M13 7l4 4" /></svg>
+              </button>
+              <button id="erase-polygon" class="button tool-button" type="button" aria-label="Delete polygon" aria-pressed="false" title="Delete polygon" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20l-5-5a1.5 1.5 0 0 1 0-2.1L13 4a1.5 1.5 0 0 1 2.1 0l4.9 4.9a1.5 1.5 0 0 1 0 2.1L11 20z" /><path d="M8.5 8.5l7 7" /><path d="M11 20h9" /></svg>
+              </button>
+            </div>
+            <div class="edit-stage">
+              <div id="edit-mode" class="edit-mode" data-tool="none" aria-live="polite">
+                <strong id="edit-mode-title">NO TOOL SELECTED</strong>
+                <span id="edit-mode-hint">Choose the pencil to draw a polygon or the eraser to delete one.</span>
+                <span id="edit-mode-problem" class="edit-mode-problem"></span>
+              </div>
+              <div id="playability" class="playability" data-state="pending" aria-live="polite">
+                <strong id="playability-title">CHECKING…</strong>
+                <span id="playability-detail">Loading the default settings used to check the map.</span>
+              </div>
+              <!-- Map units are 1200 x 720, the default arena size. -->
+              <canvas id="edit-area" class="edit-area" width="1200" height="720" role="img" aria-label="Map edit area"></canvas>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer class="page-footer"><span>© RAY TANSK <span class="muted"> / </span> MAP WORKSHOP</span><span>DESIGNED FOR THE GEOMETRY OF COMBAT <span class="cyan">✳</span></span></footer>
+    </div>
+    <script type="module" src="/src/map-editor.ts"></script>
+  </body>
+</html>

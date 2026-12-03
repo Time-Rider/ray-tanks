@@ -12,5 +12,5 @@
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["src", "tests", "e2e", "tools", "playwright.config.ts"]
+  "include": ["src", "tests", "e2e", "tools", "playwright.config.ts", "vite.config.ts"]
 }

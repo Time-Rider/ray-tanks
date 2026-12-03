@@ -2,8 +2,9 @@ import type { GameConfig } from "./config.ts";
 import {
   circleInsidePolygon, distance, distanceToSegment, edges, pointInPolygon, type Segment, type Vector
 } from "./geometry.ts";
-import { isFree } from "./arena-collision.ts";
+import { isFree, polygonDistance, segmentsFarApart } from "./arena-collision.ts";
 import { analyzeArena } from "./arena-connectivity.ts";
+import { createObstacle } from "./obstacle-shapes.ts";
 
 export { isFree } from "./arena-collision.ts";
 
@@ -38,7 +39,18 @@ function openSpaceSamples(arena: Arena, tankRadius: number): { point: Vector; di
         continue;
       }
 
-      const nearest = Math.min(limit, ...arena.walls.map((wall) => distanceToSegment(point, wall)));
+      const probe = {
+        a: point,
+        b: point
+      };
+      let nearest = limit;
+
+      for (const wall of arena.walls) {
+        // Walls beyond the limit cannot change the capped distance.
+        if (!segmentsFarApart(probe, wall, limit)) {
+          nearest = Math.min(nearest, distanceToSegment(point, wall));
+        }
+      }
 
       if (nearest > tankRadius * 2) {
         samples.push({
@@ -76,7 +88,7 @@ function openSpaceReduction(
 }
 
 export function createArena(config: GameConfig, random: Random = Math.random): Arena {
-  const { width, height, obstacleCount, obstacleMinRadius, obstacleMaxRadius,
+  const { width, height, obstacleMinCount, obstacleMaxCount, obstacleMinRadius, obstacleMaxRadius,
     obstacleMinVertices, obstacleMaxVertices, placementAttempts, clearance } = config.arena;
   const boundary = [
     {
@@ -128,10 +140,33 @@ export function createArena(config: GameConfig, random: Random = Math.random): A
   }
 
   let attempts = 0;
+  const obstacleCount = Math.floor(randomBetween(random, obstacleMinCount, obstacleMaxCount + 1));
+  // Obstacles stay at least a tank's width plus the clearance away from each other
+  // and from the arena edge, so every gap between them is wide enough to drive through.
+  // Parts of one obstacle may still reach into the notches of another.
+  const gap = config.tank.radius * 2 + clearance;
+  const boundaryWalls = edges(boundary);
+
+  function keepsGap(polygon: Vector[], center: Vector, radius: number): boolean {
+    // Vertices suffice for the edge because the boundary is convex.
+    if (!circleInsidePolygon(center, radius + gap, boundary) &&
+      !polygon.every((vertex) => pointInPolygon(vertex, boundary) &&
+        boundaryWalls.every((wall) => distanceToSegment(vertex, wall) >= gap))) {
+      return false;
+    }
+
+    // Enclosing circles that keep the gap need no exact check.
+    return obstacles.every((other, index) =>
+      distance(center, occupied[index].center) >= radius + occupied[index].radius + gap ||
+      polygonDistance(polygon, other) >= gap);
+  }
+
+  // Open space only changes when an obstacle is accepted, so samples are reused until then.
+  let samples: { point: Vector; distance: number }[] | null = null;
 
   while (attempts < placementAttempts && obstacles.length < obstacleCount) {
     const candidates: { center: Vector; radius: number; polygon: Vector[]; score: number }[] = [];
-    const samples = openSpaceSamples(arena, config.tank.radius);
+    samples ??= openSpaceSamples(arena, config.tank.radius);
     const remainingObstacles = obstacleCount - obstacles.length;
     const batchSize = Math.max(1, Math.min(5, placementAttempts - attempts - remainingObstacles + 1));
 
@@ -142,24 +177,17 @@ export function createArena(config: GameConfig, random: Random = Math.random): A
         y: randomBetween(random, radius, height - radius)
       };
 
-      if (!circleInsidePolygon(center, radius + clearance, boundary) ||
-        occupied.some((other) => distance(center, other.center) < radius + other.radius + clearance * 2)) {
+      // The center of an obstacle's enclosing circle lies within its convex hull, and
+      // inside a convex boundary the distance to the edge is smallest at a hull vertex,
+      // so a center closer than the gap rules out the candidate before it is built.
+      if (!circleInsidePolygon(center, gap, boundary)) {
         continue;
       }
 
-      const count = Math.floor(randomBetween(random, obstacleMinVertices, obstacleMaxVertices + 1));
-      const rotation = randomBetween(random, 0, Math.PI * 2);
-      const aspect = randomBetween(random, 0.65, 1);
-      const polygon: Vector[] = [];
+      const polygon = createObstacle(center, radius, random, obstacleMinVertices, obstacleMaxVertices);
 
-      for (let vertex = 0; vertex < count; vertex++) {
-        const angle = Math.PI * 2 * (vertex + randomBetween(random, -0.2, 0.2)) / count;
-        const x = Math.cos(angle) * radius;
-        const y = Math.sin(angle) * radius * aspect;
-        polygon.push({
-          x: center.x + x * Math.cos(rotation) - y * Math.sin(rotation),
-          y: center.y + x * Math.sin(rotation) + y * Math.cos(rotation)
-        });
+      if (!keepsGap(polygon, center, radius)) {
+        continue;
       }
 
       const score = openSpaceReduction(polygon, center, radius, samples, config.tank.radius);
@@ -193,6 +221,7 @@ export function createArena(config: GameConfig, random: Random = Math.random): A
       }
 
       obstacles.push(candidate.polygon);
+      samples = null;
       occupied.push({
         center: candidate.center,
         radius: candidate.radius
@@ -203,7 +232,9 @@ export function createArena(config: GameConfig, random: Random = Math.random): A
     }
   }
 
-  if (obstacles.length !== obstacleCount) {
+  // Any count within the configured range is acceptable, so a crowded arena that
+  // runs out of attempts keeps the obstacles it placed if they reach the minimum.
+  if (obstacles.length < obstacleMinCount) {
     throw new Error(`Could only place ${obstacles.length} of ${obstacleCount} obstacles. Reduce their size or count in settings.`);
   }
 

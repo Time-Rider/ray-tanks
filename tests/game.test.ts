@@ -72,7 +72,8 @@ const arena = {
 test("default arenas have the configured polygon count and valid placements", () => {
   for (let seed = 0; seed < 30; seed++) {
     const generated = createArena(config, seeded(seed));
-    assert.equal(generated.obstacles.length, config.arena.obstacleCount);
+    assert.ok(generated.obstacles.length >= config.arena.obstacleMinCount);
+    assert.ok(generated.obstacles.length <= config.arena.obstacleMaxCount);
 
     for (const polygon of generated.obstacles) {
       assert.ok(polygon.length >= config.arena.obstacleMinVertices);
