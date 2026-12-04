@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { validateConfig } from "../src/config.ts";
 import { isFree } from "../src/arena-collision.ts";
 import type { Arena } from "../src/arena.ts";
-import { edges, type Vector } from "../src/geometry.ts";
+import { distanceToSegment, edges, type Vector } from "../src/geometry.ts";
 import { analyzePlayability, defaultSpacing, playabilityProblem } from "../src/map-playability.ts";
-import { MAP_HEIGHT, MAP_WIDTH } from "../src/map-polygons.ts";
+import { insideMap, DEFAULT_MAP_BOUNDARY, MAP_HEIGHT, MAP_WIDTH } from "../src/map-polygons.ts";
 
 const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 const radius = defaults.tank.radius;
@@ -20,8 +20,14 @@ function wallWithGap(gap: number): Vector[][] {
   return [rect(590, 0, 610, top), rect(590, top + gap, 610, MAP_HEIGHT)];
 }
 
-function check(polygons: Vector[][], tankRadius = radius) {
-  const report = analyzePlayability(polygons, tankRadius);
+/**
+ * Most tests check the connectivity rules on a plain rectangle that fills the whole map, so shapes can use the map
+ * edges as walls. Tests of the real wall with cut corners pass `DEFAULT_MAP_BOUNDARY`.
+ */
+const RECTANGLE = rect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+
+function check(polygons: Vector[][], tankRadius = radius, boundary: Vector[] | readonly Vector[] = RECTANGLE) {
+  const report = analyzePlayability(polygons, tankRadius, defaultSpacing(tankRadius), boundary);
   return { report, problem: playabilityProblem(report) };
 }
 
@@ -101,7 +107,7 @@ test("free positions match the game's own collision rules", () => {
     [{ x: 500, y: 120 }, { x: 640, y: 260 }, { x: 430, y: 330 }],
     [{ x: 800, y: 400 }, { x: 950, y: 380 }, { x: 1000, y: 520 }, { x: 880, y: 640 }, { x: 760, y: 540 }]
   ];
-  const boundary = rect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+  const boundary = RECTANGLE;
   const arena: Arena = {
     boundary,
     obstacles: polygons,
@@ -142,4 +148,62 @@ test("a step that would brush a polygon corner is blocked even when both positio
   assert.equal(check([upper, lower(421)], tankRadius).report.areaSizes.length, 3);
   // The spike splits the corridor in two.
   assert.equal(check([upper, lower(419.4)], tankRadius).report.areaSizes.length, 4);
+});
+
+test("by default the map's wall with cut corners is used", () => {
+  const report = analyzePlayability([], radius);
+  assert.equal(playabilityProblem(report), null);
+  assert.deepEqual(report.outside, []);
+  assert.equal(report.areaSizes.length, 1);
+  assert.ok(report.areaSizes[0] < check([]).report.areaSizes[0], "less room than the whole rectangle");
+
+  // Every free position keeps a whole tank inside the wall, so none is in a cut corner or near the map's edges.
+  for (let index = 0; index < report.mainArea.length; index += 2) {
+    const point = { x: report.mainArea[index], y: report.mainArea[index + 1] };
+    assert.ok(insideMap(point, DEFAULT_MAP_BOUNDARY), `${point.x},${point.y}`);
+    assert.ok(Math.min(...edges(DEFAULT_MAP_BOUNDARY).map((edge) => distanceToSegment(point, edge))) >= radius);
+  }
+});
+
+test("free positions inside the cut-corner wall match the game's own collision rules", () => {
+  const polygons = [rect(300, 200, 500, 400), [{ x: 800, y: 100 }, { x: 950, y: 300 }, { x: 700, y: 350 }]];
+  const boundary = [...DEFAULT_MAP_BOUNDARY];
+  const arena: Arena = {
+    boundary,
+    obstacles: polygons,
+    width: MAP_WIDTH,
+    height: MAP_HEIGHT,
+    walls: [boundary, ...polygons].flatMap(edges)
+  };
+  const { report } = check(polygons, radius, DEFAULT_MAP_BOUNDARY);
+  let free = 0;
+
+  for (let y = report.spacing / 2; y < MAP_HEIGHT; y += report.spacing) {
+    for (let x = report.spacing / 2; x < MAP_WIDTH; x += report.spacing) {
+      free += Number(isFree(arena, { x, y }, radius));
+    }
+  }
+
+  assert.deepEqual(report.areaSizes, [free]);
+});
+
+test("a pocket sealed against a cut corner is cut off", () => {
+  // A bar across the top-left corner, parallel to the cut, with room for a tank between them.
+  const bar = [{ x: 200, y: 40 }, { x: 215, y: 50 }, { x: 50, y: 235 }, { x: 40, y: 220 }];
+  const { report, problem } = check([bar], radius, DEFAULT_MAP_BOUNDARY);
+  assert.equal(report.cutOff.length, 1);
+  assert.match(problem ?? "", /^1 area is cut off/);
+});
+
+test("polygons reaching outside the wall are reported before anything else", () => {
+  // Maps saved before the wall had cut corners could use the whole rectangle.
+  const inside = rect(300, 200, 500, 400);
+  const onWall = rect(600, 32, 700, 100);
+  const corner = rect(0, 0, 100, 100);
+  const edge = rect(900, 600, 1000, 720);
+  const { report, problem } = check([inside, corner, onWall, edge], radius, DEFAULT_MAP_BOUNDARY);
+  assert.deepEqual(report.outside, [1, 3]);
+  assert.equal(problem, "2 polygons reach outside the arena wall.");
+  assert.equal(check([corner], radius, DEFAULT_MAP_BOUNDARY).problem, "1 polygon reaches outside the arena wall.");
+  assert.deepEqual(check([corner], radius).report.outside, [], "the same polygon fits inside a plain rectangle");
 });

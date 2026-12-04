@@ -1,3 +1,6 @@
+import { MAX_LEVEL, MIN_LEVEL } from "./bots/level.ts";
+import { brainModules } from "./bots/modules.ts";
+
 export interface GameConfig {
   match: {
     durationSeconds: number;
@@ -30,27 +33,69 @@ export interface GameConfig {
   };
   bots: {
     count: number;
-    tactical: number;
-    decisionMinSeconds: number;
-    decisionMaxSeconds: number;
-    aimChance: number;
-    aimErrorRadians: number;
+    /** Id of a registered bot algorithm. */
+    algorithm: string;
+    level: number;
+    /** Preferred fighting distance, 0 (close) to 100 (far). */
+    distance: number;
+    /** 0 (holds a position) to 100 (keeps moving). */
+    activity: number;
+    adaptive: boolean;
+  };
+  fog: {
+    visionRadius: number;
+    fadeWidth: number;
+    shadeOpacity: number;
+    revealSeconds: number;
+    revealWidth: number;
+    botMemorySeconds: number;
+  };
+  periscope: {
+    viewRadius: number;
   };
 }
 
 type ConfigGroup = keyof GameConfig;
-export type ConfigField = {
-  [Group in ConfigGroup]: {
-    group: Group;
-    key: keyof GameConfig[Group];
-    label: string;
-    description: string;
-    min: number;
-    max: number;
-    integer?: boolean;
-    unit?: string;
-  }
-}[ConfigGroup];
+
+export interface ChoiceOption {
+  value: string;
+  label: string;
+}
+
+type FieldShape<Group extends ConfigGroup> = {
+  group: Group;
+  key: keyof GameConfig[Group] & string;
+  label: string;
+  description: string;
+  /** The field only matters while another field (`group.key`) has one of these values. */
+  relevantWhen?: { field: string; values: () => readonly string[] };
+} & ({
+  kind?: "number";
+  min: number;
+  max: number;
+  integer?: boolean;
+  /** Increment of the settings slider; defaults to 1. Typed values need not match it. */
+  step?: number;
+  unit?: string;
+  /** Words for the two ends of the slider, shown instead of the numeric range. */
+  scale?: readonly [string, string];
+} | {
+  kind: "choice";
+  options: () => readonly ChoiceOption[];
+} | {
+  kind: "toggle";
+});
+
+export type ConfigField = { [Group in ConfigGroup]: FieldShape<Group> }[ConfigGroup];
+export type NumberField = Extract<ConfigField, { min: number }>;
+export type ChoiceField = Extract<ConfigField, { kind: "choice" }>;
+
+export function isNumberField(field: ConfigField): field is NumberField {
+  return field.kind === undefined || field.kind === "number";
+}
+
+/** Algorithms that use the Distance and Activity settings. */
+const personalityAlgorithms = () => brainModules().filter((module) => module.usesPersonality).map((module) => module.id);
 
 export const configFields: readonly ConfigField[] = [
   {
@@ -68,6 +113,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Arena width",
     min: 400,
     max: 4000,
+    step: 10,
     unit: "units",
     description: "Horizontal size of the arena."
   },
@@ -77,6 +123,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Arena height",
     min: 300,
     max: 4000,
+    step: 10,
     unit: "units",
     description: "Vertical size of the arena."
   },
@@ -185,6 +232,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Turn speed",
     min: 0.1,
     max: 20,
+    step: 0.1,
     unit: "rad/sec",
     description: "How quickly tanks rotate while steering."
   },
@@ -194,6 +242,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Respawn delay",
     min: 0,
     max: 60,
+    step: 0.1,
     unit: "sec",
     description: "Time a destroyed tank waits before reappearing."
   },
@@ -203,8 +252,9 @@ export const configFields: readonly ConfigField[] = [
     label: "Spawn protection",
     min: 0,
     max: 30,
+    step: 0.1,
     unit: "sec",
-    description: "Time a respawned tank is immune to laser hits."
+    description: "Time a tank is immune to laser hits at the start of a match and after respawning. It cannot fire until protection ends."
   },
   {
     group: "laser",
@@ -221,6 +271,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Shot cooldown",
     min: 0.05,
     max: 60,
+    step: 0.05,
     unit: "sec",
     description: "Minimum time between shots from the same tank."
   },
@@ -230,6 +281,7 @@ export const configFields: readonly ConfigField[] = [
     label: "Beam visibility",
     min: 0.02,
     max: 5,
+    step: 0.01,
     unit: "sec",
     description: "How long a fired beam remains visible."
   },
@@ -253,49 +305,176 @@ export const configFields: readonly ConfigField[] = [
   },
   {
     group: "bots",
-    key: "tactical",
-    label: "Tactical bots",
-    min: 0,
-    max: 1,
+    key: "algorithm",
+    label: "Bot algorithm",
+    kind: "choice",
+    options: () => brainModules().map((module) => ({ value: module.id, label: module.name })),
+    description: "How bots decide what to do. Utility AI weighs targets, shots, positions, and danger; " +
+      "Random walk and A* pursuit are the original bots."
+  },
+  {
+    group: "bots",
+    key: "level",
+    label: "Bot level",
+    min: MIN_LEVEL,
+    max: MAX_LEVEL,
     integer: true,
-    description: "Set to 1 for obstacle-aware movement and calculated bank shots; 0 uses the original bots."
+    scale: ["Easiest", "Hardest"],
+    description: "How well bots play: reaction time, aim, which shots they see, and how carefully they avoid danger."
   },
   {
     group: "bots",
-    key: "decisionMinSeconds",
-    label: "Minimum decision interval",
-    min: 0.05,
-    max: 30,
-    unit: "sec",
-    description: "Shortest time before a bot chooses a new movement or aim."
-  },
-  {
-    group: "bots",
-    key: "decisionMaxSeconds",
-    label: "Maximum decision interval",
-    min: 0.05,
-    max: 30,
-    unit: "sec",
-    description: "Longest time before a bot chooses a new movement or aim."
-  },
-  {
-    group: "bots",
-    key: "aimChance",
-    label: "Chance to aim at target",
+    key: "distance",
+    label: "Distance",
     min: 0,
+    max: 100,
+    integer: true,
+    scale: ["Close", "Far"],
+    relevantWhen: { field: "bots.algorithm", values: personalityAlgorithms },
+    description: "Personality: the range bots like to fight at. Changes style, not strength."
+  },
+  {
+    group: "bots",
+    key: "activity",
+    label: "Activity",
+    min: 0,
+    max: 100,
+    integer: true,
+    scale: ["Holds", "Moves"],
+    relevantWhen: { field: "bots.algorithm", values: personalityAlgorithms },
+    description: "Personality: whether bots pick a spot and wait, or keep moving. Changes style, not strength."
+  },
+  {
+    group: "bots",
+    key: "adaptive",
+    label: "Adaptive difficulty",
+    kind: "toggle",
+    description: "Bots lower their level while you are losing badly and return to the chosen level as you recover."
+  },
+  {
+    group: "fog",
+    key: "visionRadius",
+    label: "Vision radius",
+    min: 0,
+    max: 4000,
+    unit: "units",
+    description: "Fog of War: distance around each tank that is fully clear; other tanks are hidden in the fog."
+  },
+  {
+    group: "fog",
+    key: "fadeWidth",
+    label: "Fog fade width",
+    min: 5,
+    max: 1000,
+    unit: "units",
+    description: "Fog of War and Periscope's tactical map: width of the smooth transition from clear to fog around vision and beam paths."
+  },
+  {
+    group: "fog",
+    key: "shadeOpacity",
+    label: "Fog opacity",
+    min: 0.05,
     max: 1,
-    description: "Chance a bot aims at an opponent when deciding; 0 never, 1 always."
+    step: 0.05,
+    description: "Fog of War and Periscope's tactical map: how dark the fog is over the map; 1 hides the map completely."
   },
   {
-    group: "bots",
-    key: "aimErrorRadians",
-    label: "Aim error",
+    group: "fog",
+    key: "revealSeconds",
+    label: "Beam reveal time",
+    min: 0.05,
+    max: 30,
+    step: 0.05,
+    unit: "sec",
+    description: "Fog of War and Periscope: how long a fired laser's path stays cut through the fog while it fades back."
+  },
+  {
+    group: "fog",
+    key: "revealWidth",
+    label: "Beam reveal width",
     min: 0,
-    max: Math.PI,
-    unit: "radians",
-    description: "Maximum random angular offset when a bot aims at an opponent."
+    max: 1000,
+    unit: "units",
+    description: "Fog of War and Periscope: width of the fully clear strip along a fired laser's path, before the fade."
+  },
+  {
+    group: "fog",
+    key: "botMemorySeconds",
+    label: "Bot memory",
+    min: 0.5,
+    max: 60,
+    step: 0.5,
+    unit: "sec",
+    description: "Fog of War and Periscope: how long bots, and Periscope's arrows and contacts, remember where a tank was last seen."
+  },
+  {
+    group: "periscope",
+    key: "viewRadius",
+    label: "Periscope view radius",
+    min: 40,
+    max: 2000,
+    unit: "units",
+    description: "Periscope: how far you see from your tank to the rim of the scope, and how far each bot sees."
   }
 ];
+
+type FieldKey<Group extends ConfigGroup> = keyof GameConfig[Group] & string;
+
+/** A minimum/maximum pair of fields, edited together with a two-thumb slider. */
+export type ConfigRange = {
+  [Group in ConfigGroup]: {
+    group: Group;
+    minKey: FieldKey<Group>;
+    maxKey: FieldKey<Group>;
+    label: string;
+    description: string;
+  }
+}[ConfigGroup];
+
+export const configRanges: readonly ConfigRange[] = [
+  {
+    group: "arena",
+    minKey: "obstacleMinCount",
+    maxKey: "obstacleMaxCount",
+    label: "Obstacle count",
+    description: "Each arena gets a random number of obstacles in this range. Crowded arenas may end up with fewer, but never below the minimum."
+  },
+  {
+    group: "arena",
+    minKey: "obstacleMinRadius",
+    maxKey: "obstacleMaxRadius",
+    label: "Obstacle radius",
+    description: "Each obstacle is generated with a random radius in this range."
+  },
+  {
+    group: "arena",
+    minKey: "obstacleMinVertices",
+    maxKey: "obstacleMaxVertices",
+    label: "Obstacle vertices",
+    description: "Each generated obstacle gets a random number of corners in this range."
+  }
+];
+
+export const configGroups = [
+  "match",
+  "arena",
+  "tank",
+  "laser",
+  "bots",
+  "fog",
+  "periscope"
+] as const satisfies readonly ConfigGroup[];
+
+/** A problem with one setting; `field` names it as `group.key` (for example `bots.count`). */
+export class ConfigFieldError extends Error {
+  readonly field: string;
+
+  constructor(field: string, message: string) {
+    super(message);
+    this.name = "ConfigFieldError";
+    this.field = field;
+  }
+}
 
 export function validateConfig(value: unknown): GameConfig {
   if (!value || typeof value !== "object") {
@@ -303,15 +482,7 @@ export function validateConfig(value: unknown): GameConfig {
   }
 
   const root = value as Record<string, unknown>;
-  const groups = [
-    "match",
-    "arena",
-    "tank",
-    "laser",
-    "bots"
-  ] as const;
-
-  for (const group of groups) {
+  for (const group of configGroups) {
     if (!root[group] || typeof root[group] !== "object" || Array.isArray(root[group])) {
       throw new Error(`Configuration section "${group}" is missing.`);
     }
@@ -319,22 +490,34 @@ export function validateConfig(value: unknown): GameConfig {
 
   const config = value as GameConfig;
 
-  for (const { group, key, min, max, integer } of configFields) {
-    const section: Record<string, number> = config[group];
-    const number = section[key];
-    const name = `${group}.${key}`;
+  for (const field of configFields) {
+    const section: Record<string, unknown> = config[field.group];
+    const value = section[field.key];
+    const name = `${field.group}.${field.key}`;
 
-    if (typeof number !== "number" || !Number.isFinite(number) || number < min ||
-      number > max || (integer && !Number.isInteger(number))) {
-      throw new Error(`${name} must be ${integer ? "an integer" : "a number"} between ${min} and ${max}.`);
+    if (field.kind === "choice") {
+      const options = field.options().map((option) => option.value);
+
+      if (typeof value !== "string" || !options.includes(value)) {
+        throw new ConfigFieldError(name, `${name} must be one of: ${options.join(", ")}.`);
+      }
+    } else if (field.kind === "toggle") {
+      if (typeof value !== "boolean") {
+        throw new ConfigFieldError(name, `${name} must be true or false.`);
+      }
+    } else if (typeof value !== "number" || !Number.isFinite(value) || value < field.min ||
+      value > field.max || (field.integer && !Number.isInteger(value))) {
+      throw new ConfigFieldError(name,
+        `${name} must be ${field.integer ? "an integer" : "a number"} between ${field.min} and ${field.max}.`);
     }
   }
 
-  if (config.arena.obstacleMinCount > config.arena.obstacleMaxCount ||
-    config.arena.obstacleMinRadius > config.arena.obstacleMaxRadius ||
-    config.arena.obstacleMinVertices > config.arena.obstacleMaxVertices ||
-    config.bots.decisionMinSeconds > config.bots.decisionMaxSeconds) {
-    throw new Error("Configuration minimums must not exceed maximums.");
+  for (const { group, minKey, maxKey } of configRanges) {
+    const section: Record<string, unknown> = config[group];
+
+    if ((section[minKey] as number) > (section[maxKey] as number)) {
+      throw new ConfigFieldError(`${group}.${minKey}`, "Configuration minimums must not exceed maximums.");
+    }
   }
 
   return config;

@@ -5,8 +5,18 @@ import { validateConfig } from "../src/config.ts";
 import { createArena, isFree } from "../src/arena.ts";
 import { edges } from "../src/geometry.ts";
 import { Game, type Controls } from "../src/game.ts";
+import { registerBrain } from "../src/bots/modules.ts";
+import { IDLE } from "../src/bots/types.ts";
 
-const config = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
+// A bot algorithm that never moves or fires, for tests that need a passive opponent.
+registerBrain({ id: "test-idle", name: "Idle (test)", description: "Does nothing.", usesPersonality: false, create: () => ({ update: () => IDLE }) });
+const idleBots = { botProfiles: [{ algorithm: "test-idle" }] };
+
+const defaultConfig = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
+const config = validateConfig({
+  ...defaultConfig,
+  tank: { ...defaultConfig.tank, spawnProtectionSeconds: 0 }
+});
 const controls: Controls = {
   forward: false,
   backward: false,
@@ -94,12 +104,18 @@ test("invalid configuration is reported instead of silently defaulting", () => {
   }), /laser.maxBounces/);
   assert.throws(() => validateConfig({
     ...config,
-    bots: {
-      ...config.bots,
-      decisionMinSeconds: 4,
-      decisionMaxSeconds: 1
+    arena: {
+      ...config.arena,
+      obstacleMinCount: 4,
+      obstacleMaxCount: 1
     }
   }), /minimums/);
+  assert.throws(() => validateConfig({ ...config, bots: { ...config.bots, algorithm: "telepathy" } }), /bots.algorithm must be one of/);
+  assert.throws(() => validateConfig({ ...config, bots: { ...config.bots, adaptive: 1 } }), /bots.adaptive must be true or false/);
+  assert.throws(() => validateConfig({ ...config, bots: { ...config.bots, level: 11 } }), /bots.level/);
+  assert.throws(() => new Game(config, seeded(1), undefined, { botProfiles: [{ level: 0 }] }), /Bot level/);
+  assert.throws(() => new Game(config, seeded(1), undefined, { botProfiles: [{ algorithm: "telepathy" }] }), /Unknown bot algorithm/);
+  assert.throws(() => new Game(config, seeded(1), undefined, { botProfiles: [{ activity: 2 }] }), /Bot activity/);
   assert.throws(() => new Game({
     ...config,
     tank: {
@@ -107,6 +123,17 @@ test("invalid configuration is reported instead of silently defaulting", () => {
       speed: 0
     }
   }), /tank.speed/);
+});
+
+test("tanks start protected and cannot fire until their protection expires", () => {
+  const game = new Game({ ...defaultConfig, bots: { ...defaultConfig.bots, count: 1 } }, seeded(4), arena);
+  const [player, bot] = game.tanks;
+  assert.equal(player.protection, defaultConfig.tank.spawnProtectionSeconds);
+  assert.equal(bot.protection, defaultConfig.tank.spawnProtectionSeconds);
+  assert.equal(game.fire(player), false);
+  game.update(defaultConfig.tank.spawnProtectionSeconds, controls);
+  assert.equal(player.protection, 0);
+  assert.equal(game.fire(player), true);
 });
 
 test("invalid or excessive simulation intervals are rejected without changing game state", () => {
@@ -248,7 +275,8 @@ test("bots move and fire automatically", () => {
     ...config,
     bots: {
       ...config.bots,
-      count: 1
+      count: 1,
+      algorithm: "random-walk"
     }
   }, seeded(21), arena);
   const [player, bot] = game.tanks;
@@ -261,12 +289,9 @@ test("bots move and fire automatically", () => {
     y: 60
   };
   bot.angle = 0;
-  bot.drive = 1;
-  bot.turn = 0;
-  bot.decisionIn = 1;
   bot.cooldown = 0;
   game.update(0.1, controls);
-  assert.ok(bot.position.x > 200);
+  assert.ok(Math.hypot(bot.position.x - 200, bot.position.y - 60) > 1);
   assert.equal(game.beams.length, 1);
   assert.ok(bot.cooldown > 0);
 });
@@ -297,34 +322,37 @@ test("protected tanks are ignored by shots until protection expires", () => {
   assert.equal(player.score, config.laser.pointsPerHit);
 });
 
-test("random bots aim at opponents and reverse after hitting a wall", () => {
-  const settings = { ...config, bots: { ...config.bots, count: 1, aimChance: 1, aimErrorRadians: 0 } };
+test("random bots turn toward opponents at the normal turn speed and reverse after hitting a wall", () => {
+  const settings = { ...config, bots: { ...config.bots, count: 1, algorithm: "random-walk", level: 10 } };
   const game = new Game(settings, seeded(21), arena);
   const [player, bot] = game.tanks;
-  player.position = { x: 200, y: 60 };
+  player.position = { x: 560, y: 60 };
   bot.position = { x: 100, y: 60 };
-  bot.angle = Math.PI;
-  bot.decisionIn = 0;
+  bot.angle = Math.PI / 2;
   bot.cooldown = 100;
-  game.update(0.01, controls);
-  assert.equal(bot.angle, 0);
-  assert.ok(bot.position.x > 100);
+  game.update(0.05, controls);
+  // Level 10 always aims without error, but turning takes time: no instant snap.
+  assert.ok(Math.abs(bot.angle) > 0.1 && Math.abs(bot.angle - Math.PI / 2) <= config.tank.turnSpeed * 0.05 + 1e-9);
+
+  for (let step = 0; step < 13; step++) {
+    game.update(0.05, controls);
+  }
+
+  const toPlayer = Math.atan2(player.position.y - bot.position.y, player.position.x - bot.position.x);
+  assert.ok(Math.abs(Math.atan2(Math.sin(bot.angle - toPlayer), Math.cos(bot.angle - toPlayer))) < 0.05, `heading ${bot.angle}`);
 
   bot.position = { x: config.tank.radius + 0.5, y: 180 };
   bot.angle = Math.PI;
-  bot.drive = 1;
-  bot.turn = 0;
-  bot.decisionIn = 1;
   game.update(0.01, controls);
-  assert.equal(bot.drive, -1);
-  assert.ok(bot.decisionIn <= 0.6);
+  game.update(0.05, controls);
+  assert.ok(bot.position.x > config.tank.radius + 0.5, "backed away from the wall");
 });
 
-test("a blocked respawn is retried and tactical bots reset their decision timer", () => {
+test("a blocked respawn is retried", () => {
   const settings = {
     ...config,
     arena: { ...config.arena },
-    bots: { ...config.bots, count: 1, tactical: 1 }
+    bots: { ...config.bots, count: 1, algorithm: "pursuit" }
   };
   const next = seeded(4);
   let forced: number | null = null;
@@ -334,7 +362,6 @@ test("a blocked respawn is retried and tactical bots reset their decision timer"
   player.position = { x: 100, y: 60 };
   bot.alive = false;
   bot.respawnIn = 0;
-  bot.decisionIn = 5;
   forced = 0;
   game.update(0.01, controls);
   assert.equal(bot.alive, false);
@@ -343,7 +370,6 @@ test("a blocked respawn is retried and tactical bots reset their decision timer"
   game.update(0.01, controls);
   assert.equal(bot.alive, true);
   assert.deepEqual(bot.position, { x: 150, y: 100 });
-  assert.equal(bot.decisionIn, 0);
   assert.equal(bot.protection, config.tank.spawnProtectionSeconds);
 });
 
@@ -448,15 +474,14 @@ test("clock uses real elapsed time while movement remains frame-capped", () => {
   assert.ok(Math.abs(player.position.x - (100 + 0.1 * config.tank.speed)) < 1e-6);
 });
 
-test("tactical bots aim and fire at visible opponents", () => {
+test("A* pursuit bots turn toward visible opponents and fire", () => {
   const tactical = {
     ...config,
     bots: {
       ...config.bots,
       count: 1,
-      tactical: 1,
-      aimChance: 1,
-      aimErrorRadians: 0
+      algorithm: "pursuit",
+      level: 10
     }
   };
   const game = new Game(tactical, seeded(13), arena);
@@ -472,11 +497,17 @@ test("tactical bots aim and fire at visible opponents", () => {
   bot.angle = 0;
   bot.cooldown = 0;
   game.update(0.01, controls);
+  assert.equal(player.alive, true, "a half turn cannot happen instantly");
+
+  for (let step = 0; step < 40 && player.alive; step++) {
+    game.update(0.05, controls);
+  }
+
   assert.equal(player.alive, false);
   assert.equal(bot.score, config.laser.pointsPerHit);
 });
 
-test("tactical bots steer around an obstacle toward an opponent", () => {
+test("A* pursuit bots steer around an obstacle toward an opponent", () => {
   const boundary = [
     {
       x: 0,
@@ -534,9 +565,7 @@ test("tactical bots steer around an obstacle toward an opponent", () => {
     bots: {
       ...config.bots,
       count: 1,
-      tactical: 1,
-      decisionMinSeconds: 2,
-      decisionMaxSeconds: 2
+      algorithm: "pursuit"
     }
   };
   const game = new Game(tactical, seeded(13), field);
@@ -561,7 +590,7 @@ test("tactical bots steer around an obstacle toward an opponent", () => {
   assert.ok(bot.position.x > 170, `bot stopped at ${bot.position.x}, ${bot.position.y}`);
 });
 
-test("tactical bots can use a bank shot against an opponent behind cover", () => {
+test("A* pursuit bots can use a bank shot against an opponent behind cover", () => {
   const boundary = [
     {
       x: 0,
@@ -617,9 +646,8 @@ test("tactical bots can use a bank shot against an opponent behind cover", () =>
     bots: {
       ...config.bots,
       count: 1,
-      tactical: 1,
-      aimChance: 1,
-      aimErrorRadians: 0
+      algorithm: "pursuit",
+      level: 10
     }
   };
   const game = new Game(tactical, seeded(13), field);
@@ -633,7 +661,11 @@ test("tactical bots can use a bank shot against an opponent behind cover", () =>
     y: 100
   };
   bot.cooldown = 0;
-  game.update(0.01, controls);
+
+  for (let step = 0; step < 60 && player.alive; step++) {
+    game.update(0.02, controls);
+  }
+
   assert.equal(player.alive, false);
   assert.equal(bot.score, config.laser.pointsPerHit);
   assert.equal(game.beams.length, 1);
@@ -684,15 +716,11 @@ test("living tanks block movement but destroyed tanks do not", () => {
     ...config,
     bots: { ...config.bots, count: 1 }
   };
-  const game = new Game(settings, seeded(9), arena);
+  const game = new Game(settings, seeded(9), arena, idleBots);
   const [player, bot] = game.tanks;
   player.position = { x: 100, y: 60 };
   player.angle = 0;
   bot.position = { x: 150, y: 60 };
-  bot.drive = 0;
-  bot.turn = 0;
-  bot.decisionIn = 10;
-  bot.cooldown = 10;
   game.update(0.2, { ...controls, forward: true });
   assert.ok(player.position.x <= bot.position.x - 2 * config.tank.radius);
   const blockedPosition = player.position.x;
@@ -766,17 +794,13 @@ test("respawn protection counts down and is clamped at zero", () => {
     bots: { ...config.bots, count: 1 },
     tank: { ...config.tank, spawnProtectionSeconds: 0.3 }
   };
-  const game = new Game(settings, seeded(9), arena);
+  const game = new Game(settings, seeded(9), arena, idleBots);
   const bot = game.tanks[1];
   bot.alive = false;
   bot.respawnIn = 0;
   game.update(0.01, controls);
   assert.equal(bot.alive, true);
   assert.equal(bot.protection, 0.3);
-  bot.cooldown = 10;
-  bot.decisionIn = 10;
-  bot.drive = 0;
-  bot.turn = 0;
   game.update(0.1, controls);
   assert.ok(Math.abs(bot.protection - 0.2) < 1e-6);
   game.update(0.3, controls);

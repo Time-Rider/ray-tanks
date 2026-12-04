@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { setting } from "./settings-helpers.ts";
 
 const STORAGE_KEY = "ray-tansk.maps";
 const defaults = JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8"));
@@ -9,13 +10,16 @@ const rect = (x1: number, y1: number, x2: number, y2: number): Point[] =>
   [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }];
 
 const fortress = { id: "fortress", name: "Fortress", polygons: [rect(300, 200, 500, 400), rect(700, 250, 900, 500)] };
-const corridor = { id: "corridor", name: "Corridor", polygons: [rect(590, 0, 610, 330), rect(590, 390, 610, 720)] };
+// Editor maps have the arena's cut-corner wall: straight sides at x = 36 and 1164, y = 32 and 688.
+const corridor = { id: "corridor", name: "Corridor", polygons: [rect(590, 32, 610, 330), rect(590, 390, 610, 688)] };
 // Saved before maps were checked: the bars seal off the top-left corner.
 const pocket = {
   id: "pocket",
   name: "Pocket",
-  polygons: [rect(250, 0, 270, 200), rect(0, 200, 230, 220)]
+  polygons: [rect(250, 32, 270, 200), rect(36, 200, 230, 220)]
 };
+// Saved before maps had cut corners: one polygon fills the top-left corner of the old rectangle.
+const oldCorner = { id: "old-corner", name: "Old corner", polygons: [rect(300, 200, 500, 400), rect(0, 0, 100, 100)] };
 
 async function seedMaps(page: Page, maps: { id: string; name: string; polygons: Point[][] }[]): Promise<void> {
   await page.addInitScript(({ key, maps }) => {
@@ -75,7 +79,7 @@ test("the map selector offers generated arenas and saved maps, starting with a g
   await expect(choice).toHaveValue("");
   await expect(page.locator("#map-choice optgroup")).toHaveAttribute("label", "Your maps");
   await expectGeneratedArenaInfo(page);
-  await expect(restart).toHaveText("↻ NEW ARENA");
+  await expect(restart).toHaveText("NEW ARENA");
 });
 
 test("without saved maps the selector points to the map editor", async ({ page }) => {
@@ -90,14 +94,17 @@ test("choosing a saved map plays it, restarts keep it, and generated arenas can 
   await page.goto("/");
   const { choice, info, number, restart, canvas, status } = ui(page);
   await expect(choice).toBeEnabled();
+  await page.getByRole("button", { name: "START", exact: true }).click();
   await page.keyboard.press("p");
   await expect(status).toHaveText("PAUSED");
 
+  // A chosen map is a new arena, which waits for Start.
   await choice.selectOption({ label: "Fortress" });
   await expect(info).toHaveText("FORTRESS / 2 OBSTACLES / 3 RICOCHETS");
   await expect(number).toHaveText("ARENA 02");
-  await expect(status).toHaveText("IN PROGRESS", { timeout: 1000 });
-  await expect(restart).toHaveText("↻ RESTART MAP");
+  await expect(status).toHaveText("READY");
+  await expect(page.getByRole("button", { name: "START", exact: true })).toBeFocused();
+  await expect(restart).toHaveText("RESTART MAP");
   await expect(choice).not.toBeFocused();
   await expect(canvas).toHaveCSS("aspect-ratio", "1200 / 720");
   await expect(page.locator(".score-row")).toHaveCount(4);
@@ -116,7 +123,7 @@ test("choosing a saved map plays it, restarts keep it, and generated arenas can 
 
   await choice.selectOption({ label: "Generated arena" });
   await expectGeneratedArenaInfo(page);
-  await expect(restart).toHaveText("↻ NEW ARENA");
+  await expect(restart).toHaveText("NEW ARENA");
   await expect(number).toHaveText("ARENA 05");
 });
 
@@ -134,6 +141,81 @@ test("after choosing a map the keyboard goes back to the game instead of the sel
   await page.keyboard.up("ArrowUp");
   await expect(choice).toHaveValue("fortress");
   await expect(ui(page).info).toHaveText("FORTRESS / 2 OBSTACLES / 3 RICOCHETS");
+});
+
+test("custom maps have the same cut-corner wall as generated arenas", async ({ page }) => {
+  await seedMaps(page, [fortress]);
+  await page.goto("/");
+  const { choice, info } = ui(page);
+  await expect(choice).toBeEnabled();
+  await choice.selectOption({ label: "Fortress" });
+  await expect(info).toHaveText("FORTRESS / 2 OBSTACLES / 3 RICOCHETS");
+  // Beyond the cut corners and the inset wall is the plain background; the floor starts inside the wall.
+  const background = [0x0a, 0x12, 0x1d, 255];
+
+  for (const corner of [{ x: 15, y: 15 }, { x: 1185, y: 15 }, { x: 1185, y: 705 }, { x: 15, y: 705 }, { x: 600, y: 8 }]) {
+    expect(await pixel(page, corner)).toEqual(background);
+  }
+
+  expect(await pixel(page, { x: 600, y: 60 })).not.toEqual(background);
+});
+
+test("a custom map is played with its own wall", async ({ page }) => {
+  // With the shallowest cuts the top-left cut runs from (84, 32) to (36, 94); with the deepest, from (156, 32) to
+  // (36, 158). (79, 78) lies between them, 24 units from each: floor on the first map, beyond the wall on the second.
+  await page.addInitScript((key) => {
+    const time = new Date(0).toISOString();
+    localStorage.setItem(key, JSON.stringify({ version: 3, maps: [
+      { id: "shallow", name: "Shallow", createdAt: time, updatedAt: time, polygons: [],
+        cuts: [0.07, 0.87, 0.13, 0.78, 0.87, 0.07, 0.78, 0.13] },
+      { id: "deep", name: "Deep", createdAt: time, updatedAt: time, polygons: [],
+        cuts: [0.13, 0.87, 0.22, 0.78, 0.87, 0.13, 0.78, 0.22] }
+    ] }));
+  }, STORAGE_KEY);
+  await page.goto("/");
+  const { choice, info } = ui(page);
+  await expect(choice).toBeEnabled();
+  // Beyond the wall is the #0a121d background (green 0x12), perhaps tinted by the wall's glow; the floor is brighter
+  // (its gradient darkens towards the wall, to green 0x1c at the least).
+  const green = async () => (await pixel(page, { x: 79, y: 78 }))[1];
+
+  // A new arena waits for Start, so no tank drives over the probed point.
+  await choice.selectOption({ label: "Shallow" });
+  await expect(info).toHaveText("SHALLOW / 0 OBSTACLES / 3 RICOCHETS");
+  expect(await green()).toBeGreaterThanOrEqual(0x1e);
+
+  await choice.selectOption({ label: "Deep" });
+  await expect(info).toHaveText("DEEP / 0 OBSTACLES / 3 RICOCHETS");
+  expect(await green()).toBeLessThan(0x1a);
+});
+
+test("when a match on a custom map ends, the player is told to restart the map", async ({ page }) => {
+  await seedMaps(page, [fortress]);
+  await page.goto("/");
+  const { choice, restart, status } = ui(page);
+  await expect(choice).toBeEnabled();
+  await choice.selectOption({ label: "Fortress" });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+  await (await setting(dialog, "Match duration")).fill("1");
+  await (await setting(dialog, "Bot count")).fill("0");
+  await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
+  await page.getByRole("button", { name: "START", exact: true }).click();
+  await expect(status).toHaveText("MATCH ENDED", { timeout: 5000 });
+  await expect(page.locator("#overlay-message")).toHaveText("YOU wins with 0 points. Restart the map to play again.");
+  await expect(restart).toHaveText("RESTART MAP");
+});
+
+test("a map with polygons outside the wall is explained and not played", async ({ page }) => {
+  await seedMaps(page, [oldCorner]);
+  await page.goto("/");
+  const { choice, error, info } = ui(page);
+  await expect(choice).toBeEnabled();
+  await choice.selectOption({ label: "Old corner" });
+  await expect(error).toHaveText('Map "Old corner" cannot be played: 1 polygon reaches outside the arena wall. ' +
+    "Fix it in the map editor.");
+  await expect(choice).toHaveValue("");
+  await expectGeneratedArenaInfo(page);
 });
 
 test("a map that cannot be played is explained and the current match continues", async ({ page }) => {
@@ -167,9 +249,9 @@ test("settings apply to the chosen map and are rejected if the map no longer fit
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await expect(dialog).toContainText("Arena size and obstacle settings only affect generated arenas");
 
-  await dialog.getByLabel("Bot count").fill("1");
-  await dialog.getByLabel("Minimum obstacle count").fill("3");
-  await dialog.getByLabel("Maximum obstacle count").fill("3");
+  await (await setting(dialog, "Bot count")).fill("1");
+  await (await setting(dialog, "Minimum obstacle count")).fill("3");
+  await (await setting(dialog, "Maximum obstacle count")).fill("3");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).toBeHidden();
   await expect(info).toHaveText("CORRIDOR / 2 OBSTACLES / 3 RICOCHETS");
@@ -177,7 +259,7 @@ test("settings apply to the chosen map and are rejected if the map no longer fit
 
   // The corridor's 60-unit opening is too narrow for 40-radius tanks.
   await page.getByRole("button", { name: "Settings" }).click();
-  await dialog.getByLabel("Tank radius").fill("40");
+  await (await setting(dialog, "Tank radius")).fill("40");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(page.locator("#settings-error")).toContainText('Map "Corridor" is not playable with the current settings.');
   await dialog.getByRole("button", { name: "CANCEL" }).click();

@@ -1,3 +1,4 @@
+import { arenaBoundary, randomCornerCuts } from "./arena-boundary.ts";
 import type { GameConfig } from "./config.ts";
 import {
   circleInsidePolygon, distance, distanceToSegment, edges, pointInPolygon, type Segment, type Vector
@@ -90,40 +91,7 @@ function openSpaceReduction(
 export function createArena(config: GameConfig, random: Random = Math.random): Arena {
   const { width, height, obstacleMinCount, obstacleMaxCount, obstacleMinRadius, obstacleMaxRadius,
     obstacleMinVertices, obstacleMaxVertices, placementAttempts, clearance } = config.arena;
-  const boundary = [
-    {
-      x: width * randomBetween(random, 0.07, 0.13),
-      y: height * 0.045
-    },
-    {
-      x: width * randomBetween(random, 0.87, 0.93),
-      y: height * 0.045
-    },
-    {
-      x: width * 0.97,
-      y: height * randomBetween(random, 0.13, 0.22)
-    },
-    {
-      x: width * 0.97,
-      y: height * randomBetween(random, 0.78, 0.87)
-    },
-    {
-      x: width * randomBetween(random, 0.87, 0.93),
-      y: height * 0.955
-    },
-    {
-      x: width * randomBetween(random, 0.07, 0.13),
-      y: height * 0.955
-    },
-    {
-      x: width * 0.03,
-      y: height * randomBetween(random, 0.78, 0.87)
-    },
-    {
-      x: width * 0.03,
-      y: height * randomBetween(random, 0.13, 0.22)
-    }
-  ];
+  const boundary = arenaBoundary(width, height, randomCornerCuts(random));
   const obstacles: Vector[][] = [];
   const occupied: { center: Vector; radius: number }[] = [];
   const arena: Arena = {

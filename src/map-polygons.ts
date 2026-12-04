@@ -1,4 +1,7 @@
-import { cross, distance, distanceToSegment, dot, edges, pointInPolygon, subtract, type Vector } from "./geometry.ts";
+import { arenaBoundary, insideConvex, MEDIUM_CORNER_CUTS, type CornerCuts } from "./arena-boundary.ts";
+import {
+  add, cross, distance, distanceToSegment, dot, edges, normalize, pointInPolygon, scale, subtract, type Segment, type Vector
+} from "./geometry.ts";
 
 export type Polygon = Vector[];
 
@@ -10,12 +13,58 @@ export const MIN_POINT_SPACING = 8;
 export const MIN_POLYGON_POINTS = 3;
 const MIN_POLYGON_AREA = 1;
 
-/** Clamps a point to the map and rounds it to whole arena units. */
-export function snapToMap(point: Vector): Vector {
-  return {
-    x: Math.round(Math.min(MAP_WIDTH, Math.max(0, point.x))),
-    y: Math.round(Math.min(MAP_HEIGHT, Math.max(0, point.y)))
-  };
+/**
+ * The outer wall of an editor map with the given corner cuts: the same cut-corner shape as a generated arena.
+ * Corners are rounded to whole units, so the straight sides lie on whole units and points snapped onto them stay
+ * exactly on the wall.
+ */
+export function mapBoundary(cuts: CornerCuts): Vector[] {
+  return arenaBoundary(MAP_WIDTH, MAP_HEIGHT, cuts).map((point) => ({ x: Math.round(point.x), y: Math.round(point.y) }));
+}
+
+/** The wall of maps saved before each map had its own corner cuts (medium cuts). */
+export const DEFAULT_MAP_BOUNDARY: readonly Vector[] = Object.freeze(mapBoundary(MEDIUM_CORNER_CUTS)
+  .map((point) => Object.freeze(point)));
+
+/** True when `point` is inside the map's wall `boundary` or on it. */
+export function insideMap(point: Vector, boundary: readonly Vector[]): boolean {
+  return insideConvex(point, boundary);
+}
+
+function closestPoint(point: Vector, { a, b }: Segment): Vector {
+  const side = subtract(b, a);
+  const t = Math.max(0, Math.min(1, dot(subtract(point, a), side) / dot(side, side)));
+  return add(a, scale(side, t));
+}
+
+/** Rounds a point to whole arena units; points beyond the wall snap to the nearest whole-unit point on or inside it. */
+export function snapToMap(point: Vector, boundary: readonly Vector[]): Vector {
+  const rounded = { x: Math.round(point.x), y: Math.round(point.y) };
+
+  if (insideMap(rounded, boundary)) {
+    return rounded;
+  }
+
+  const nearest = edges(boundary).map((edge) => closestPoint(point, edge))
+    .reduce((best, candidate) => distance(point, candidate) < distance(point, best) ? candidate : best);
+  // One of the whole-unit points around a point on the wall is on or inside it, except possibly next to a corner.
+  const around = [Math.floor, Math.ceil].flatMap((roundX) => [Math.floor, Math.ceil].map((roundY) =>
+    ({ x: roundX(nearest.x), y: roundY(nearest.y) })));
+  const inside = around.filter((candidate) => insideMap(candidate, boundary)).sort((a, b) => distance(a, nearest) - distance(b, nearest));
+
+  if (inside.length > 0) {
+    return inside[0];
+  }
+
+  // Step towards the centre of the map until a whole-unit point is inside.
+  const inward = normalize(subtract({ x: MAP_WIDTH / 2, y: MAP_HEIGHT / 2 }, nearest));
+  let step = nearest;
+
+  do {
+    step = add(step, inward);
+  } while (!insideMap({ x: Math.round(step.x), y: Math.round(step.y) }, boundary));
+
+  return { x: Math.round(step.x), y: Math.round(step.y) };
 }
 
 export function polygonArea(polygon: readonly Vector[]): number {
@@ -71,12 +120,16 @@ function segmentTouchesPolygons(a: Vector, b: Vector, polygons: readonly Polygon
  * `others` are the map's existing polygons, which the new polygon may not overlap or touch.
  */
 export function nextPointProblem(
-  points: readonly Vector[], next: Vector, others: readonly Polygon[] = []
+  points: readonly Vector[], next: Vector, others: readonly Polygon[] = [], boundary: readonly Vector[] = DEFAULT_MAP_BOUNDARY
 ): string | null {
+  if (!insideMap(next, boundary)) {
+    return "Points must be inside the arena wall.";
+  }
+
   const closest = points.findIndex((point) => distance(point, next) < MIN_POINT_SPACING);
 
   if (closest === 0 && points.length >= MIN_POLYGON_POINTS) {
-    return "That is the first point. Right-click to close the polygon.";
+    return "That is the first point. Click it or right-click to close the polygon.";
   }
 
   if (closest >= 0) {
@@ -106,6 +159,7 @@ export function nextPointProblem(
   }
 
   // Both endpoints are outside every other polygon, so an edge that meets no other edge cannot enter one.
+  // Both are also inside the wall, which is convex, so the edge cannot leave the map.
   if (segmentTouchesPolygons(last, next, others)) {
     return "The new edge would cross or touch another polygon.";
   }
@@ -117,9 +171,16 @@ export function nextPointProblem(
  * Returns why the open polyline `points` cannot be closed into a polygon, or null if it can.
  * Points and edges already placed are assumed to have passed `nextPointProblem` with the same `others`.
  */
-export function closeProblem(points: readonly Vector[], others: readonly Polygon[] = []): string | null {
+export function closeProblem(
+  points: readonly Vector[], others: readonly Polygon[] = [], boundary: readonly Vector[] = DEFAULT_MAP_BOUNDARY
+): string | null {
   if (points.length < MIN_POLYGON_POINTS) {
     return `A polygon needs at least ${MIN_POLYGON_POINTS} points.`;
+  }
+
+  // Points were inside the wall when placed, but the wall may have changed since.
+  if (!points.every((point) => insideMap(point, boundary))) {
+    return "Part of this polygon is outside the arena wall. Esc cancels it.";
   }
 
   const first = points[0];

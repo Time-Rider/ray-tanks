@@ -41,6 +41,14 @@ async function prepareSoloGame(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Settings" })).toBeEnabled();
   await expect(page.locator(".score-row")).toHaveCount(1);
   await expect(page.locator("#game")).toHaveAttribute("data-player-x", /.+/);
+  await startMatch(page);
+}
+
+/** A new arena waits on the ready overlay until Start is pressed. */
+async function startMatch(page: Page): Promise<void> {
+  await expect(page.locator("#match-status")).toHaveText("READY");
+  await page.getByRole("button", { name: "START", exact: true }).click();
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
 }
 
 async function playerX(page: Page): Promise<number> {
@@ -89,26 +97,118 @@ test("the space bar renders a laser but does not fire while paused", async ({ pa
   await expect(page.locator(".score-row.is-you .score")).toHaveText("0");
 });
 
-test("space activates the focused pause button without firing a laser", async ({ page }) => {
+test("moving the focus to a control pauses, and Space on the focused pause button resumes without firing", async ({ page }) => {
   await prepareSoloGame(page);
   const pause = page.locator("#pause-button");
   await pause.focus();
-  await page.keyboard.press("Space");
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.keyboard.press("Space");
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+  await expect(page.locator("#game")).toBeFocused();
   await page.waitForTimeout(200);
   expect(await beamDraws(page)).toBe(0);
 });
 
-test("starting a new arena while paused resumes play and resets the score", async ({ page }) => {
+test("the match pauses when the arena loses focus, and the overlay's Resume button continues it", async ({ page }) => {
+  await prepareSoloGame(page);
+  const status = page.locator("#match-status");
+  const overlayButton = page.locator("#overlay-button");
+
+  // Clicking outside the arena.
+  await page.mouse.click(5, 300);
+  await expect(status).toHaveText("PAUSED");
+  await expect(page.locator("#overlay")).toBeVisible();
+  await expect(page.locator("#overlay-title")).toHaveText("PAUSED");
+  await expect(page.locator("#overlay-message")).toHaveText("Press Resume or P to continue.");
+  await expect(overlayButton).toHaveText("RESUME");
+  const x = await playerX(page);
+  await page.keyboard.down("ArrowUp");
+  await page.waitForTimeout(200);
+  await page.keyboard.up("ArrowUp");
+  expect(await playerX(page)).toBe(x);
+  await page.getByRole("button", { name: "RESUME", exact: true }).click();
+  await expect(status).toHaveText("IN PROGRESS");
+  await expect(page.locator("#game")).toBeFocused();
+
+  // Switching to another window, and hiding the tab.
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(status).toHaveText("PAUSED");
+  await overlayButton.click();
+  await expect(status).toHaveText("IN PROGRESS");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(status).toHaveText("PAUSED");
+
+  // P resumes as well; a new arena shows the same overlay button as START.
+  await page.keyboard.press("p");
+  await expect(status).toHaveText("IN PROGRESS");
+  await page.getByRole("button", { name: "NEW ARENA" }).click();
+  await expect(overlayButton).toHaveText("START");
+});
+
+test("clicking the pause button pauses once instead of pausing on focus loss and resuming on the click", async ({ page }) => {
+  await prepareSoloGame(page);
+  const pause = page.locator("#pause-button");
+  await pause.click();
+  await expect(page.locator("#match-status")).toHaveText("PAUSED");
+  await page.waitForTimeout(100);
+  await expect(page.locator("#match-status")).toHaveText("PAUSED");
+  await pause.click();
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+});
+
+test("a new arena waits for Start, then Space fires instead of clicking New arena again", async ({ page }) => {
   await prepareSoloGame(page);
   await page.keyboard.press("p");
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.getByRole("button", { name: "NEW ARENA" }).click();
-  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
-  await expect(page.locator("#overlay")).toBeHidden();
   await expect(page.locator("#arena-number")).toHaveText("ARENA 02");
+  await expect(page.locator("#match-status")).toHaveText("READY");
+  await expect(page.locator("#overlay")).toBeVisible();
+  await expect(page.locator("#overlay-title")).toHaveText("READY?");
   await expect(page.locator(".score-row")).toHaveCount(1);
   await expect(page.locator(".score-row.is-you .score")).toHaveText("0");
+  await expect(page.locator("#pause-button")).toBeDisabled();
+  // The Start button has the focus, so New arena cannot be clicked again from the keyboard.
+  const start = page.getByRole("button", { name: "START", exact: true });
+  await expect(start).toBeFocused();
+
+  // Nothing moves before Start.
+  const before = await playerX(page);
+  await page.keyboard.down("ArrowUp");
+  await page.waitForTimeout(200);
+  expect(await playerX(page)).toBe(before);
+  await page.keyboard.up("ArrowUp");
+
+  await start.click();
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+  await expect(page.locator("#overlay")).toBeHidden();
+  await expect(page.locator("#game")).toBeFocused();
+  await page.keyboard.down("Space");
+  await expect.poll(() => beamDraws(page)).toBeGreaterThan(0);
+  await page.keyboard.up("Space");
+  await expect(page.locator("#arena-number")).toHaveText("ARENA 02");
+});
+
+test("Start can be pressed with the keyboard, and resuming with the pause button gives Space back to the game", async ({ page }) => {
+  await prepareSoloGame(page);
+  await page.getByRole("button", { name: "NEW ARENA" }).click();
+  await expect(page.locator("#match-status")).toHaveText("READY");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+  await expect(page.locator("#game")).toBeFocused();
+
+  const pause = page.locator("#pause-button");
+  await pause.click();
+  await expect(page.locator("#match-status")).toHaveText("PAUSED");
+  await pause.click();
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+  await expect(page.locator("#game")).toBeFocused();
+  // Space fires (once the start protection is over) instead of clicking the pause button.
+  await page.keyboard.down("Space");
+  await expect.poll(() => beamDraws(page)).toBeGreaterThan(0);
+  await page.keyboard.up("Space");
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
 });

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { setting } from "./settings-helpers.ts";
 
 const defaults = JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8"));
 
@@ -16,6 +17,8 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Settings" })).toBeEnabled();
   await expect(page.locator(".score-row")).toHaveCount(4);
+  await page.getByRole("button", { name: "START", exact: true }).click();
+  await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
 });
 
 test("the game displays the Ray Tansk name", async ({ page }) => {
@@ -30,9 +33,9 @@ test("defaults load and the settings screen pauses the match", async ({ page }) 
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('input[type="number"]')).toHaveCount(27);
+  await expect(dialog.locator('input[type="number"]')).toHaveCount(32);
 
-  for (const input of await dialog.locator('input[type="number"]').all()) {
+  for (const input of await dialog.locator('input[type="number"], select, input[type="checkbox"]').all()) {
     const descriptionId = await input.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
     await expect(dialog.locator(`#${descriptionId}`)).not.toBeEmpty();
@@ -52,10 +55,12 @@ test("defaults load and the settings screen pauses the match", async ({ page }) 
 test("timed matches pause, end, and restart without resetting their settings", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  await dialog.getByLabel("Match duration").fill("1");
-  await dialog.getByLabel("Bot count").fill("0");
+  await (await setting(dialog, "Match duration")).fill("1");
+  await (await setting(dialog, "Bot count")).fill("0");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).not.toBeVisible();
+  await expect(page.locator("#match-status")).toHaveText("READY");
+  await page.getByRole("button", { name: "START", exact: true }).click();
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
   await page.keyboard.press("p");
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
@@ -72,6 +77,8 @@ test("timed matches pause, end, and restart without resetting their settings", a
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await expect(page.locator("#match-status")).toHaveText("MATCH ENDED");
   await page.getByRole("button", { name: "NEW ARENA" }).click();
+  await expect(page.locator("#match-status")).toHaveText("READY");
+  await page.getByRole("button", { name: "START", exact: true }).click();
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
   await expect(page.locator("#match-timer")).toHaveText("00:01");
 });
@@ -79,9 +86,9 @@ test("timed matches pause, end, and restart without resetting their settings", a
 test("applying settings restarts the match and keeps values in memory until reload", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  await dialog.getByLabel("Bot count").fill("1");
-  await dialog.getByLabel("Laser reflections").fill("1");
-  await dialog.getByLabel("Shot cooldown").fill("0.5");
+  await (await setting(dialog, "Bot count")).fill("1");
+  await (await setting(dialog, "Laser reflections")).fill("1");
+  await (await setting(dialog, "Shot cooldown")).fill("0.5");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator("#pilot-count")).toHaveText("2 PILOTS");
@@ -103,13 +110,13 @@ test("cancel and restore defaults do not change the game until applied", async (
   const settings = page.getByRole("button", { name: "Settings" });
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await settings.click();
-  await dialog.getByLabel("Bot count").fill("0");
+  await (await setting(dialog, "Bot count")).fill("0");
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await settings.click();
   await expect(dialog.getByLabel("Minimum obstacle count")).toHaveValue(String(defaults.arena.obstacleMinCount));
   await expect(dialog.getByLabel("Maximum obstacle count")).toHaveValue(String(defaults.arena.obstacleMaxCount));
   await expect(dialog.getByLabel("Bot count")).toHaveValue("3");
-  await dialog.getByLabel("Bot count").fill("1");
+  await (await setting(dialog, "Bot count")).fill("1");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await settings.click();
   await dialog.getByRole("button", { name: "RESTORE DEFAULTS" }).click();
@@ -128,15 +135,15 @@ test("invalid settings and impossible arenas report errors without replacing the
   const arenaInfo = await page.locator("#arena-info").textContent();
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  await dialog.getByLabel("Bot count").fill("13");
+  await (await setting(dialog, "Bot count")).fill("13");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog.getByRole("alert")).toContainText("bots.count");
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Bot count").fill("3");
-  await dialog.getByLabel("Arena width").fill("400");
-  await dialog.getByLabel("Arena height").fill("300");
-  await dialog.getByLabel("Minimum obstacle radius").fill("300");
-  await dialog.getByLabel("Maximum obstacle radius").fill("300");
+  await (await setting(dialog, "Bot count")).fill("3");
+  await (await setting(dialog, "Arena width")).fill("400");
+  await (await setting(dialog, "Arena height")).fill("300");
+  await (await setting(dialog, "Minimum obstacle radius")).fill("300");
+  await (await setting(dialog, "Maximum obstacle radius")).fill("300");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Could only place");
   await expect(page.locator("#pilot-count")).toHaveText("4 PILOTS");
@@ -149,7 +156,7 @@ test("settings preserve a prior pause and keyboard input works in number fields"
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  const bots = dialog.getByLabel("Bot count");
+  const bots = await setting(dialog, "Bot count");
   await bots.focus();
   await page.keyboard.press("ArrowUp");
   await expect(bots).toHaveValue("4");
@@ -190,31 +197,69 @@ test("a queued close event does not resume a reopened settings dialog", async ({
 test("applying arena dimensions resizes the rendered canvas", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  await dialog.getByLabel("Arena width").fill("800");
-  await dialog.getByLabel("Arena height").fill("600");
-  await dialog.getByLabel("Minimum obstacle count").fill("0");
-  await dialog.getByLabel("Maximum obstacle count").fill("0");
+  await (await setting(dialog, "Arena width")).fill("800");
+  await (await setting(dialog, "Arena height")).fill("600");
+  await (await setting(dialog, "Minimum obstacle count")).fill("0");
+  await (await setting(dialog, "Maximum obstacle count")).fill("0");
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).not.toBeVisible();
   await expect.poll(() => page.locator("canvas").evaluate((canvas: HTMLCanvasElement) =>
     canvas.width / canvas.height)).toBeCloseTo(800 / 600, 2);
 });
 
-test("tactical bots can be enabled and kept across new arenas", async ({ page }) => {
+test("bot algorithm, level, personality, and adaptive difficulty can be chosen and kept across new arenas", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const settings = page.getByRole("button", { name: "Settings" });
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
   await settings.click();
-  await expect(dialog.getByLabel("Tactical bots")).toHaveValue("0");
-  await dialog.getByLabel("Tactical bots").fill("1");
+  const algorithm = await setting(dialog, "Bot algorithm");
+  await expect(algorithm).toHaveValue("utility");
+  await expect(algorithm.locator("option")).toHaveText(["Utility AI", "Random walk", "A* pursuit"]);
+  await expect(dialog.getByLabel("Bot level")).toHaveValue(String(defaults.bots.level));
+  await expect(dialog.getByLabel("Adaptive difficulty")).not.toBeChecked();
+  const distance = await setting(dialog, "Distance");
+  await expect(distance).toBeEnabled();
+
+  // The original algorithms have no personality, so its settings are dimmed and disabled.
+  await algorithm.selectOption({ label: "A* pursuit" });
+  await expect(distance).toBeDisabled();
+  await expect(dialog.getByLabel("Activity", { exact: true })).toBeDisabled();
+  await expect(dialog.getByText("Not used by the selected algorithm.").filter({ visible: true })).toHaveCount(2);
+  await algorithm.selectOption({ label: "Utility AI" });
+  await expect(distance).toBeEnabled();
+  await expect(dialog.getByText("Not used by the selected algorithm.").filter({ visible: true })).toHaveCount(0);
+
+  await algorithm.selectOption({ label: "A* pursuit" });
+  await (await setting(dialog, "Bot level")).fill("8");
+  await (await setting(dialog, "Adaptive difficulty")).check();
   await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
   await expect(dialog).not.toBeVisible();
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: "NEW ARENA" }).click();
   await settings.click();
-  await expect(dialog.getByLabel("Tactical bots")).toHaveValue("1");
+  await expect(algorithm).toHaveValue("pursuit");
+  await expect(dialog.getByLabel("Bot level")).toHaveValue("8");
+  await expect(dialog.getByLabel("Adaptive difficulty")).toBeChecked();
   await expect(dialog.getByRole("alert")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("every bot algorithm plays without errors", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+
+  for (const name of ["Random walk", "A* pursuit", "Utility AI"]) {
+    await page.getByRole("button", { name: "Settings" }).click();
+    await (await setting(dialog, "Bot algorithm")).selectOption({ label: name });
+    await (await setting(dialog, "Bot level")).fill("10");
+    await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
+    await expect(dialog).toBeHidden();
+    await page.waitForTimeout(1500);
+    await expect(page.locator("#error")).toBeHidden();
+  }
+
   expect(errors).toEqual([]);
 });
 
@@ -231,12 +276,16 @@ test("repeatedly generated arenas remain playable", async ({ page }) => {
 test("settings errors can be corrected without losing the current match", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  const bots = dialog.getByLabel("Bot count");
+  const bots = await setting(dialog, "Bot count");
   const apply = dialog.getByRole("button", { name: "APPLY & RESTART" });
   const alert = dialog.getByRole("alert");
   await bots.fill("");
+  await dialog.getByRole("tab", { name: "Gameplay" }).click();
   await apply.click();
   await expect(alert).toContainText("Bot count is required");
+  // The problem is on another tab, so the dialog switches to it and focuses the field.
+  await expect(dialog.getByRole("tab", { name: "Bots" })).toHaveAttribute("aria-selected", "true");
+  await expect(bots).toBeFocused();
   await expect(page.locator("#arena-number")).toHaveText("ARENA 01");
   await expect(page.locator(".score-row")).toHaveCount(4);
 
@@ -244,16 +293,19 @@ test("settings errors can be corrected without losing the current match", async 
   await apply.click();
   await expect(alert).toContainText("bots.count");
   await bots.fill("1");
-  await dialog.getByLabel("Minimum obstacle radius").fill("80");
-  await dialog.getByLabel("Maximum obstacle radius").fill("40");
+  await (await setting(dialog, "Minimum obstacle radius")).fill("80");
+  await (await setting(dialog, "Maximum obstacle radius")).fill("40");
+  await dialog.getByRole("tab", { name: "Bots" }).click();
   await apply.click();
   await expect(alert).toContainText("minimums");
+  await expect(dialog.getByRole("tab", { name: "Arena" })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByLabel("Minimum obstacle radius")).toBeFocused();
   await expect(page.locator("#arena-number")).toHaveText("ARENA 01");
 
   await dialog.getByRole("button", { name: "RESTORE DEFAULTS" }).click();
   await expect(alert).toBeHidden();
   await expect(bots).toHaveValue("3");
-  await bots.fill("1");
+  await (await setting(dialog, "Bot count")).fill("1");
   await apply.click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#arena-number")).toHaveText("ARENA 02");
@@ -265,7 +317,7 @@ test("closing settings discards edits and preserves a previous pause", async ({ 
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.getByRole("button", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "SETTINGS" });
-  await dialog.getByLabel("Bot count").fill("0");
+  await (await setting(dialog, "Bot count")).fill("0");
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
@@ -277,4 +329,168 @@ test("closing settings discards edits and preserves a previous pause", async ({ 
   await dialog.getByRole("button", { name: "CANCEL" }).click();
   await page.locator("#pause-button").click();
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
+});
+
+test("sliders and number boxes edit the same setting", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+  const sliders = dialog.locator('input[type="range"]');
+  await expect(sliders).toHaveCount(32);
+
+  // Every slider thumb opens at the value shown in its number box.
+  for (const field of await dialog.locator(".settings-field").all()) {
+    const boxes = await field.locator('input[type="number"]').evaluateAll((items) =>
+      items.map((item) => (item as HTMLInputElement).value));
+    const thumbs = await field.locator('input[type="range"]').evaluateAll((items) =>
+      items.map((item) => (item as HTMLInputElement).value).sort((a, b) => Number(a) - Number(b)));
+    expect(thumbs).toEqual(boxes);
+  }
+
+  const field = (label: string) => dialog.locator(".settings-field").filter({ has: page.getByLabel(label, { exact: true }) });
+  const bots = await setting(dialog, "Bot count");
+  const botSlider = field("Bot count").locator('input[type="range"]');
+  await expect(bots).toHaveAttribute("type", "number");
+  await dialog.getByText("Bot count", { exact: true }).click();
+  await expect(bots).toBeFocused();
+
+  // Dragging the slider updates the number box.
+  const box = await botSlider.boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.click(box!.x + box!.width - 2, box!.y + box!.height / 2);
+  await expect(bots).toHaveValue("12");
+  await page.mouse.click(box!.x + 2, box!.y + box!.height / 2);
+  await expect(bots).toHaveValue("0");
+
+  // Typing moves the slider, but an unfinished entry leaves it where it was.
+  await bots.fill("7");
+  await expect(botSlider).toHaveValue("7");
+  await bots.fill("");
+  await expect(botSlider).toHaveValue("7");
+
+  // Fractional steps produce clean numbers.
+  await dialog.getByRole("tab", { name: "Laser" }).click();
+  const beamSlider = field("Beam visibility").locator('input[type="range"]');
+  await beamSlider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.getByLabel("Beam visibility")).toHaveValue("0.31");
+  const cooldown = await setting(dialog, "Shot cooldown");
+  const cooldownSlider = field("Shot cooldown").locator('input[type="range"]');
+  await cooldownSlider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(cooldown).toHaveValue("3.05");
+
+  // A typed value between slider steps is kept exactly; the slider shows the nearest step.
+  await cooldown.fill("0.33");
+  await expect(cooldownSlider).toHaveValue("0.35");
+  await expect(cooldown).toHaveValue("0.33");
+
+  await dialog.getByRole("button", { name: "RESTORE DEFAULTS" }).click();
+  await expect(botSlider).toHaveValue(String(defaults.bots.count));
+  await expect(cooldownSlider).toHaveValue(String(defaults.laser.cooldownSeconds));
+
+  await (await setting(dialog, "Bot count")).fill("1");
+  await (await setting(dialog, "Shot cooldown")).fill("0.33");
+  await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".score-row")).toHaveCount(2);
+  await expect(page.locator("#cooldown-label")).toHaveText("0.33 sec cooldown");
+});
+
+test("the slider is skipped by the Tab key so each setting is one tab stop", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+  await (await setting(dialog, "Arena width")).focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Arena height")).toBeFocused();
+});
+
+test("minimum/maximum pairs share a two-thumb slider and a pair of number boxes", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+  await dialog.getByRole("tab", { name: "Arena" }).click();
+
+  for (const [label, low, high] of [
+    ["Obstacle count", "Minimum obstacle count", "Maximum obstacle count"],
+    ["Obstacle radius", "Minimum obstacle radius", "Maximum obstacle radius"],
+    ["Obstacle vertices", "Minimum obstacle vertices", "Maximum obstacle vertices"]
+  ]) {
+    const group = dialog.getByRole("group", { name: label });
+    await expect(group.locator('input[type="range"]')).toHaveCount(2);
+    await expect(group.getByLabel(low)).toHaveAttribute("type", "number");
+    await expect(group.getByLabel(high)).toHaveAttribute("type", "number");
+    await expect(group.getByLabel(low)).toHaveAccessibleDescription(/in this range/);
+  }
+
+  const group = dialog.getByRole("group", { name: "Obstacle count" });
+  const low = await setting(dialog, "Minimum obstacle count");
+  const high = await setting(dialog, "Maximum obstacle count");
+  const track = await group.locator(".settings-slider-track").boundingBox();
+  expect(track).toBeTruthy();
+  const x = (count: number) => track!.x + count / 40 * track!.width;
+  const y = track!.y + track!.height / 2;
+  const drag = async (from: number, to: number) => {
+    await page.mouse.move(x(from), y);
+    await page.mouse.down();
+    await page.mouse.move(x(to), y, { steps: 6 });
+    await page.mouse.up();
+  };
+
+  await drag(10, 5);
+  await expect(low).toHaveValue("5");
+  await expect(high).toHaveValue("20");
+  await drag(20, 30);
+  await expect(high).toHaveValue("30");
+  // Dragging a thumb past the other swaps the ends instead of stopping.
+  await drag(5, 36);
+  await expect(low).toHaveValue("30");
+  await expect(high).toHaveValue("36");
+  // Pressing the bare track moves the nearest thumb.
+  await page.mouse.click(x(15), y);
+  await expect(low).toHaveValue("15");
+  await expect(high).toHaveValue("36");
+  // Thumbs on the same value can still be pulled apart.
+  await low.fill("25");
+  await high.fill("25");
+  await drag(25, 10);
+  await expect(low).toHaveValue("10");
+  await expect(high).toHaveValue("25");
+  await expect(group.locator(".settings-slider-fill")).toHaveAttribute("style", /--from: 25%; --to: 62.5%/);
+
+  await dialog.getByRole("button", { name: "APPLY & RESTART" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(low).toHaveValue("10");
+  await expect(high).toHaveValue("25");
+});
+
+test("settings are grouped in tabs that keep the dialog the same size", async ({ page }) => {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "SETTINGS" });
+  const tabs = dialog.getByRole("tab");
+  await expect(tabs).toHaveText(["Gameplay", "Arena", "Tank", "Laser", "Bots"]);
+  await expect(dialog.getByRole("tab", { name: "Gameplay" })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByRole("tabpanel")).toHaveCount(1);
+  await expect(dialog.getByRole("tabpanel", { name: "Gameplay" })).toContainText("Match duration");
+  await expect(dialog.getByLabel("Bot count")).toBeHidden();
+  const height = (await dialog.boundingBox())?.height;
+
+  // Arrow keys move between tabs, as in any tab list.
+  await dialog.getByRole("tab", { name: "Gameplay" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.getByRole("tab", { name: "Arena" })).toBeFocused();
+  await expect(dialog.getByLabel("Arena width")).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(dialog.getByRole("tab", { name: "Bots" })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByLabel("Bot count")).toBeVisible();
+  await expect(dialog.getByLabel("Arena width")).toBeHidden();
+  expect((await dialog.boundingBox())?.height).toBe(height);
+
+  // The whole dialog fits in the window without scrolling.
+  const fits = await dialog.evaluate((element) => element.scrollHeight <= element.clientHeight && element.getBoundingClientRect().bottom <= window.innerHeight);
+  expect(fits).toBe(true);
+
+  // It reopens on the tab that was open.
+  await dialog.getByRole("button", { name: "CANCEL" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(dialog.getByRole("tab", { name: "Bots" })).toHaveAttribute("aria-selected", "true");
 });

@@ -17,8 +17,8 @@
         <div class="top-actions">
           <a id="map-editor-link" class="button button-quiet" href="map-editor.html" aria-label="Map editor">✎ <span>MAP EDITOR</span></a>
           <button id="settings-button" class="button button-quiet" type="button" aria-label="Settings" disabled>⚙ <span>SETTINGS</span></button>
-          <button id="pause-button" class="button button-quiet" type="button" disabled>Ⅱ <span>PAUSE</span></button>
-          <button id="new-button" class="button button-outline" type="button" disabled><span>↻</span> NEW ARENA</button>
+          <button id="pause-button" class="button button-quiet" type="button" aria-label="Pause" data-paused="false" disabled><span class="icon icon-pause" aria-hidden="true"></span><span class="icon icon-play" aria-hidden="true"></span><span class="label">PAUSE</span></button>
+          <button id="new-button" class="button button-outline" type="button" disabled><span class="icon icon-restart" aria-hidden="true"></span><span class="label">NEW ARENA</span></button>
         </div>
       </header>
       <main class="layout">
@@ -29,6 +29,10 @@
               <p>Every angle is an opportunity. Make your shot count.</p>
             </div>
             <div class="heading-side">
+              <div class="mode-picker">
+                <label class="eyebrow" for="game-mode">MODE</label>
+                <select id="game-mode" disabled></select>
+              </div>
               <div class="map-picker">
                 <label class="eyebrow" for="map-choice">MAP</label>
                 <select id="map-choice" disabled>
@@ -42,11 +46,11 @@
           <div class="arena-frame">
             <div class="arena-top"><span><span class="cyan-dot"></span> COMBAT ZONE <span class="muted"> / SECTOR 01</span></span><span class="match-timer">TIME <strong id="match-timer" aria-label="Time remaining">UNLIMITED</strong></span><span class="arena-top-right">● LIVE FEED <span class="muted"> &nbsp; ◇ VECTOR ENGINE</span></span></div>
             <div class="canvas-wrap">
-              <canvas id="game" aria-label="Top-down tank combat arena"></canvas>
-              <div id="overlay" class="overlay hidden"><div><span id="overlay-kicker" class="overlay-kicker">SIMULATION HALTED</span><h2 id="overlay-title">PAUSED</h2><p id="overlay-message">Press P or pause to resume.</p></div></div>
+              <canvas id="game" tabindex="0" aria-label="Top-down tank combat arena"></canvas>
+              <div id="overlay" class="overlay hidden"><div><span id="overlay-kicker" class="overlay-kicker">SIMULATION HALTED</span><h2 id="overlay-title">PAUSED</h2><p id="overlay-message">Press Resume or P to continue.</p><button id="overlay-button" class="button button-outline overlay-start hidden" type="button"><span class="icon icon-play" aria-hidden="true"></span><span class="label">START</span></button></div></div>
               <div id="error" class="error hidden" role="alert"></div>
             </div>
-            <div class="arena-bottom"><span>▣ &nbsp; TOP-DOWN VIEW</span><span id="arena-info">GENERATING ARENA...</span><span><span class="cyan-dot"></span> ENGINE ACTIVE</span></div>
+            <div class="arena-bottom"><span>▣ &nbsp; TOP-DOWN VIEW <span class="muted">//</span> <strong id="mode-label" class="mode-label">CLEAR SIGHT</strong></span><span id="arena-info">GENERATING ARENA...</span><span><span class="cyan-dot"></span> ENGINE ACTIVE</span></div>
           </div>
           <div class="under-arena"><span><span class="key-icon">✦</span> TIP <span class="tip-copy">Use the walls to hit enemies around corners.</span></span><span class="muted">BUILT FOR THE PERFECT ANGLE <span class="cyan">↗</span></span></div>
         </section>

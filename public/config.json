@@ -30,10 +30,21 @@
   },
   "bots": {
     "count": 3,
-    "tactical": 0,
-    "decisionMinSeconds": 0.7,
-    "decisionMaxSeconds": 2.1,
-    "aimChance": 0.7,
-    "aimErrorRadians": 0.18
+    "algorithm": "utility",
+    "level": 5,
+    "distance": 50,
+    "activity": 50,
+    "adaptive": false
+  },
+  "fog": {
+    "visionRadius": 180,
+    "fadeWidth": 70,
+    "shadeOpacity": 0.7,
+    "revealSeconds": 1.5,
+    "revealWidth": 50,
+    "botMemorySeconds": 4
+  },
+  "periscope": {
+    "viewRadius": 160
   }
 }
