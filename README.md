@@ -35,10 +35,23 @@ default Pages URL is
 - **Left/right arrows** or **A/D**: turn the tank.
 - **Space**: fire (hold to fire whenever the cooldown expires).
 - **P** or the pause button: pause/resume.
+- **Start**: begin the first match or a freshly created arena. New arenas, maps,
+  and game modes wait on a ready screen before simulation begins.
 - **New arena**: regenerate the map and reset the scores. On a custom map the
   button reads **Restart map** and replays the same layout.
 - **Map**: choose **Generated arena** (a new random layout each time) or one of
   the maps saved in the map editor. Choosing a map starts a new match on it.
+- **Mode**: choose **Clear Sight**, **Fog of War**, or **Periscope**. Fog of War
+  hides tanks outside each tank's vision and laser paths briefly clear the fog.
+  Periscope follows the player's tank at close range and provides a tactical
+  map, contact indicators, and a kill camera.
+- **Settings**: change gameplay, arena, tank, laser, and bot options. The
+  **Gameplay** tab includes match duration and Fog of War/Periscope settings.
+  The **Bots** tab selects the Utility AI, Random walk, or A* pursuit algorithm,
+  as well as bot level, personality, and optional adaptive difficulty.
+
+The match pauses when the arena loses focus. Press **P**, use the pause button,
+or choose **Resume** to continue.
 
 Each beam instantly travels until it hits another tank or reaches the wall
 after its configured number of reflections. It cannot hit its shooter, even
@@ -125,12 +138,25 @@ defaults; no settings are stored on disk or in browser storage.
 | `arena` | `width`, `height`, minimum/maximum obstacle count, radius, and vertex count, placement attempts, and clearance |
 | `tank` | radius, forward/reverse speed, turn speed, respawn delay, and spawn protection |
 | `laser` | maximum reflections, shot cooldown, beam visibility duration, and points per hit |
-| `bots` | count, decision interval range, chance to aim at an opponent, and aim error |
+| `bots` | count, algorithm, level, distance/activity personality, and adaptive difficulty |
+| `fog` | vision radius, fade width, opacity, laser reveal duration/width, and bot memory |
+| `periscope` | close-up view radius |
 
-Set `bots.tactical` to `1` in Settings or the defaults JSON to enable
-obstacle-aware pathfinding and direct or single-bounce aimed shots. A value of
-`0` retains the original random bot behavior. Tactical navigation uses an
-approximate grid, so bots may still need to reposition in narrow spaces.
+Utility AI evaluates targets, shots, positioning, and incoming danger.
+Random walk preserves the original wandering-and-firing style, while A*
+pursuit chases targets and plans direct or single-bounce shots. Bot level
+affects reaction time, aim, shot selection, and danger avoidance. Personality
+changes how bots fight, not their strength. Adaptive difficulty is optional
+and gradually lowers bot levels when the player is losing badly.
+
+The code is organized by purpose: bot algorithms and shared services live in
+`src/bots/`, while Fog of War, Periscope, camera, minimap, and awareness modules
+live in `src/game-modes/`.
+
+For repeatable headless bot comparisons, run `npm run bots -- ladder` or
+`npm run bots -- duel utility:8 pursuit:8`. The CLI accepts options for
+algorithms, levels, seeds, and match duration; see its usage text in
+`tools/bot-arena.ts`.
 
 Very crowded combinations may prevent arena generation or tank placement. If
 an arena cannot fit its randomly drawn obstacle count, it keeps the obstacles
@@ -182,5 +208,4 @@ GitHub Actions uses this setup on Ubuntu 24.04; macOS does not need that step.
 
 Use npm 11 when updating `package-lock.json` so the platform-specific Rollup
 packages retain their Linux `libc` metadata.
-This proof of concept does not implement online multiplayer, power-ups, or
-alternate match and camera modes.
+This proof of concept does not implement online multiplayer or power-ups.

@@ -1,3 +1,4 @@
+import { isCornerCuts, MEDIUM_CORNER_CUTS, type CornerCuts } from "./arena-boundary.ts";
 import { MIN_POLYGON_POINTS, type Polygon } from "./map-polygons.ts";
 
 export interface StoredMap {
@@ -7,18 +8,22 @@ export interface StoredMap {
   updatedAt: string;
   /** Closed polygons in arena units; the last point connects back to the first. */
   polygons: Polygon[];
+  /** Corner cuts of the map's outer wall. */
+  cuts: CornerCuts;
 }
 
 export interface MapDraft {
   id: string | null;
   name: string;
   polygons: readonly Polygon[];
+  /** The wall's corner cuts; when omitted, a saved map keeps its cuts and a new map gets medium cuts. */
+  cuts?: CornerCuts;
 }
 
 export type MapStorage = Pick<Storage, "getItem" | "setItem">;
 
 export const MAP_STORAGE_KEY = "ray-tansk.maps";
-export const MAP_STORAGE_VERSION = 2;
+export const MAP_STORAGE_VERSION = 3;
 export const MAP_NAME_MAX_LENGTH = 60;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -86,20 +91,23 @@ function parseMaps(text: string): StoredMap[] {
     throw new Error("Saved maps contain invalid JSON.", { cause: problem });
   }
 
-  // Version 1 maps had no polygons; they are upgraded with none and written back as version 2 on the next save.
-  if (!isRecord(value) || (value.version !== 1 && value.version !== MAP_STORAGE_VERSION) ||
+  // Version 1 maps had no polygons and version 2 maps no corner cuts (their wall always had medium cuts). They are
+  // upgraded with none and medium cuts, and written back as the current version on the next save.
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== MAP_STORAGE_VERSION) ||
     !Array.isArray(value.maps)) {
     throw new Error(`Saved maps use an unsupported format (expected version ${MAP_STORAGE_VERSION}).`);
   }
 
-  const legacy = value.version === 1;
+  const version = value.version;
   const ids = new Set<string>();
 
   return value.maps.map((item, index) => {
-    const polygons = isRecord(item) ? legacy ? [] : parsePolygons(item.polygons) : null;
+    const polygons = isRecord(item) ? version === 1 ? [] : parsePolygons(item.polygons) : null;
+    const cuts = isRecord(item) ? version < MAP_STORAGE_VERSION ? MEDIUM_CORNER_CUTS : item.cuts : null;
 
     if (!isRecord(item) || typeof item.id !== "string" || item.id === "" || typeof item.name !== "string" ||
-      item.name.trim() === "" || !isTimestamp(item.createdAt) || !isTimestamp(item.updatedAt) || !polygons) {
+      item.name.trim() === "" || !isTimestamp(item.createdAt) || !isTimestamp(item.updatedAt) || !polygons ||
+      !isCornerCuts(cuts)) {
       throw new Error(`Saved map ${index + 1} is malformed.`);
     }
 
@@ -113,7 +121,8 @@ function parseMaps(text: string): StoredMap[] {
       name: item.name,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
-      polygons
+      polygons,
+      cuts: [...cuts]
     };
   });
 }
@@ -191,14 +200,21 @@ export function saveMap(
   const timestamp = now.toISOString();
   const polygons = clonePolygons(draft.polygons);
   const existing = draft.id === null ? undefined : maps.find((map) => map.id === draft.id);
+
+  if (draft.cuts !== undefined && !isCornerCuts(draft.cuts)) {
+    throw new Error("The map's wall is invalid.");
+  }
+
+  const cuts: CornerCuts = [...(draft.cuts ?? existing?.cuts ?? MEDIUM_CORNER_CUTS)];
   const map: StoredMap = existing
-    ? { ...existing, name, polygons, updatedAt: timestamp }
+    ? { ...existing, name, polygons, cuts, updatedAt: timestamp }
     : {
         id: draft.id ?? createId(new Set(maps.map((item) => item.id))),
         name,
         createdAt: timestamp,
         updatedAt: timestamp,
-        polygons
+        polygons,
+        cuts
       };
   const updated = sortMaps([...maps.filter((item) => item.id !== map.id), map]);
   writeMaps(storage, updated);

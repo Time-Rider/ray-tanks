@@ -10,7 +10,7 @@ function editor(page: Page) {
   return {
     select: page.getByLabel("Saved maps"),
     name: page.getByLabel("Map name"),
-    newMap: page.getByRole("button", { name: "+ NEW MAP" }),
+    newMap: page.getByRole("button", { name: "NEW MAP" }),
     save: page.getByRole("button", { name: "SAVE MAP" }),
     remove: page.getByRole("button", { name: "DELETE MAP" }),
     error: page.locator("#map-error"),
@@ -18,6 +18,16 @@ function editor(page: Page) {
     count: page.locator("#map-count")
   };
 }
+
+// New maps get a random wall. Pinning Math.random in the editor to 0.5 gives them medium corner cuts, the wall the
+// coordinates in these tests assume (top-left cut from (120, 32) to (36, 126)); tests that randomize set it themselves.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (location.pathname.endsWith("/map-editor.html")) {
+      Math.random = () => 0.5;
+    }
+  });
+});
 
 async function optionLabels(page: Page): Promise<string[]> {
   return page.locator("#map-select option").allTextContents();
@@ -58,9 +68,15 @@ test("an empty library starts with an unsaved new map", async ({ page }) => {
   await expect(ui.name).toHaveValue("");
   await expect(ui.name).toHaveAttribute("maxlength", "60");
   await expect(ui.remove).toBeDisabled();
-  await expect(ui.save).toBeEnabled();
+  // Save is only offered once it can succeed.
+  await expect(ui.save).toBeDisabled();
+  await expect(ui.save).toHaveAttribute("title", "Enter a map name to save the map.");
   await expect(ui.count).toHaveText("0 SAVED");
   await expect(ui.status).toHaveText("");
+  await ui.name.fill("First");
+  await expect(ui.save).toBeEnabled();
+  await ui.name.fill("  ");
+  await expect(ui.save).toBeDisabled();
 });
 
 test("maps are saved to local storage, listed by name, and kept after reload", async ({ page }) => {
@@ -102,11 +118,16 @@ test("saving a selected map renames it instead of creating a copy", async ({ pag
 test("invalid names are reported and not saved", async ({ page }) => {
   await page.goto("/map-editor.html");
   const ui = editor(page);
-  await ui.save.click();
-  await expect(ui.error).toHaveText("Map name is required.");
+  // An empty name cannot be saved: Save stays disabled and says why, and Enter in the name field does nothing.
+  await expect(ui.save).toBeDisabled();
+  await ui.name.press("Enter");
+  expect(await storedNames(page)).toEqual([]);
   await ui.name.fill("Canyon");
   await expect(ui.error).toBeHidden();
   await ui.save.click();
+  await expect(ui.status).toHaveText("SAVED");
+  await expect(ui.save).toBeDisabled();
+  await expect(ui.save).toHaveAttribute("title", "There are no changes to save.");
   await ui.newMap.click();
   await ui.name.fill("CANYON");
   await ui.save.click();
@@ -257,14 +278,22 @@ async function pixel(area: Locator, point: Point): Promise<number[]> {
 }
 
 /** Obstacles are opaque #263b47 with a faint diagonal texture that lightens some pixels slightly. */
-async function expectObstacle(area: Locator, point: Point): Promise<void> {
-  const [red, green, blue, alpha] = await pixel(area, point);
-  expect(alpha).toBe(255);
+function isObstacle([red, green, blue, alpha]: number[]): boolean {
+  return alpha === 255 && [[red, 0x26], [green, 0x3b], [blue, 0x47]].every(([actual, base]) =>
+    actual - base >= 0 && actual - base <= 12);
+}
 
-  for (const [actual, base] of [[red, 0x26], [green, 0x3b], [blue, 0x47]]) {
-    expect(actual - base).toBeGreaterThanOrEqual(0);
-    expect(actual - base).toBeLessThanOrEqual(12);
-  }
+async function expectObstacle(area: Locator, point: Point): Promise<void> {
+  expect(isObstacle(await pixel(area, point))).toBe(true);
+}
+
+/** Open floor (as the game draws it): opaque, not an obstacle, and not shaded red as cut off. */
+async function expectFloor(area: Locator, point: Point): Promise<void> {
+  const colour = await pixel(area, point);
+  expect(isObstacle(colour)).toBe(false);
+  const [red, green, , alpha] = colour;
+  expect(alpha).toBe(255);
+  expect(green).toBeGreaterThan(red);
 }
 
 function expectClose(actual: Point[], expected: Point[]): void {
@@ -323,7 +352,7 @@ test("clicks place connected points and right-click closes the polygon", async (
   await clickMap(page, square[2]);
   await expect(ui.problem).toBeEmpty();
   await clickMap(page, square[3]);
-  await expect(ui.hint).toHaveText("4 points placed. Click to add a point, or right-click to close the polygon. Esc cancels.");
+  await expect(ui.hint).toHaveText("4 points placed. Click to add a point; click the first point or right-click to close. Esc cancels.");
   await expect(ui.count).toHaveText("0 POLYGONS");
   await expect(status).toHaveText("");
 
@@ -333,9 +362,9 @@ test("clicks place connected points and right-click closes the polygon", async (
   await expect(ui.hint).toHaveText("Click in the map to place the first point.");
   await expect(status).toHaveText("UNSAVED CHANGES");
   await page.mouse.move(0, 0);
-  // Inside the closed polygon is drawn as an obstacle; outside stays transparent.
+  // Inside the closed polygon is drawn as an obstacle; outside is the floor.
   await expectObstacle(ui.area, { x: 200, y: 200 });
-  expect(await pixel(ui.area, { x: 500, y: 500 })).toEqual([0, 0, 0, 0]);
+  await expectFloor(ui.area, { x: 500, y: 500 });
 
   await page.getByLabel("Map name").fill("Shapes");
   await page.getByRole("button", { name: "SAVE MAP" }).click();
@@ -375,8 +404,6 @@ test("invalid points and closings are explained and not applied", async ({ page 
   await expect(ui.hint).toContainText("4 points placed");
   await clickMap(page, { x: 202, y: 302 });
   await expect(ui.problem).toHaveText("Too close to an existing point of this polygon.");
-  await clickMap(page, { x: 101, y: 101 });
-  await expect(ui.problem).toHaveText("That is the first point. Right-click to close the polygon.");
   await clickMap(page, { x: 250, y: 200 });
   await expect(ui.problem).toBeEmpty();
   await expect(ui.hint).toContainText("5 points placed");
@@ -390,7 +417,29 @@ test("invalid points and closings are explained and not applied", async ({ page 
   await clickMap(page, { x: 0, y: 0 }, "right");
   await expect(ui.problem).toHaveText("The closing edge would cross another edge. Add more points first.");
   await expect(ui.hint).toContainText("4 points placed");
+  // Clicking the first point tries to close the polygon too, and is refused for the same reason.
+  await clickMap(page, { x: 402, y: 101 });
+  await expect(ui.problem).toHaveText("The closing edge would cross another edge. Add more points first.");
+  await expect(ui.hint).toContainText("4 points placed");
   await expect(ui.count).toHaveText("0 POLYGONS");
+});
+
+test("clicking the first point closes the polygon, like a right-click", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const ui = tools(page);
+  await ui.draw.click();
+
+  for (const point of triangle) {
+    await clickMap(page, point);
+  }
+
+  // Within a few pixels of the first point (the ring drawn around it) counts as clicking it.
+  await clickMap(page, { x: triangle[0].x + 4, y: triangle[0].y + 3 });
+  await expect(ui.problem).toBeEmpty();
+  await expect(ui.count).toHaveText("1 POLYGON");
+  await expect(ui.hint).toHaveText("Click in the map to place the first point.");
+  await page.mouse.move(0, 0);
+  await expectObstacle(ui.area, { x: 750, y: 200 });
 });
 
 test("a new polygon cannot overlap, touch, or enclose an existing one", async ({ page }) => {
@@ -411,7 +460,7 @@ test("a new polygon cannot overlap, touch, or enclose an existing one", async ({
   await clickMap(page, { x: 350, y: 200 });
   await expect(ui.problem).toHaveText("The new edge would cross or touch another polygon.");
 
-  for (const point of [{ x: 50, y: 50 }, { x: 350, y: 50 }, { x: 350, y: 350 }, { x: 50, y: 350 }]) {
+  for (const point of [{ x: 80, y: 80 }, { x: 350, y: 50 }, { x: 350, y: 350 }, { x: 50, y: 350 }]) {
     await clickMap(page, point);
   }
 
@@ -492,16 +541,17 @@ test("each map keeps its own polygons and unfinished drawings are protected", as
   await drawPolygon(page, square);
   await name.fill("One");
   await save.click();
-  await page.getByRole("button", { name: "+ NEW MAP" }).click();
+  await page.getByRole("button", { name: "NEW MAP" }).click();
   await expect(ui.count).toHaveText("0 POLYGONS");
   await expect(ui.draw).toHaveAttribute("aria-pressed", "true");
   await drawPolygon(page, triangle);
-  await name.fill("Two");
+  await name.fill("Second");
   await save.click();
 
-  // Saving keeps an unfinished polygon on screen, but it is not stored until closed.
+  // Saving (here a rename) keeps an unfinished polygon on screen, but it is not stored until closed.
   await clickMap(page, { x: 500, y: 500 });
   await clickMap(page, { x: 600, y: 500 });
+  await name.fill("Two");
   await save.click();
   await expect(page.getByRole("status")).toHaveText("SAVED");
   await expect(ui.hint).toContainText("2 of 3 points placed");
@@ -517,7 +567,7 @@ test("each map keeps its own polygons and unfinished drawings are protected", as
   await expect(ui.count).toHaveText("1 POLYGON");
   await page.mouse.move(0, 0);
   await expectObstacle(ui.area, { x: 200, y: 200 });
-  expect(await pixel(ui.area, { x: 750, y: 200 })).toEqual([0, 0, 0, 0]);
+  await expectFloor(ui.area, { x: 750, y: 200 });
 
   // Erasing a saved polygon is an unsaved change that switching maps warns about.
   await ui.erase.click();
@@ -541,11 +591,12 @@ function playability(page: Page) {
   };
 }
 
-// A corner pocket: two bars that nearly meet seal off the top-left corner (their 20-unit gap is too narrow for a tank).
-const barA = [{ x: 250, y: 0 }, { x: 270, y: 0 }, { x: 270, y: 200 }, { x: 250, y: 200 }];
-const barB = [{ x: 0, y: 200 }, { x: 230, y: 200 }, { x: 230, y: 220 }, { x: 0, y: 220 }];
-// Fills the pocket, leaving only 20-unit slivers where no tank fits.
-const filler = [{ x: 20, y: 20 }, { x: 230, y: 20 }, { x: 230, y: 180 }, { x: 20, y: 180 }];
+// A corner pocket: two bars from the top and left walls (y = 32 and x = 36) nearly meet and seal off the top-left
+// corner (their 20-unit gap is too narrow for a tank).
+const barA = [{ x: 250, y: 32 }, { x: 270, y: 32 }, { x: 270, y: 200 }, { x: 250, y: 200 }];
+const barB = [{ x: 36, y: 200 }, { x: 230, y: 200 }, { x: 230, y: 220 }, { x: 36, y: 220 }];
+// Fills the pocket, leaving only slivers of 20 to 28 units (along the cut corner) where no tank fits.
+const filler = [{ x: 140, y: 52 }, { x: 230, y: 52 }, { x: 230, y: 180 }, { x: 56, y: 180 }, { x: 56, y: 140 }];
 
 test("maps are checked for cut-off areas and unplayable maps are not saved", async ({ page }) => {
   await page.goto("/map-editor.html");
@@ -564,24 +615,26 @@ test("maps are checked for cut-off areas and unplayable maps are not saved", asy
   const opening = Math.ceil(2 * (defaults.tank.radius + defaultSpacing(defaults.tank.radius)) / 5) * 5;
   await expect(check.detail).toHaveText("1 area is cut off from the rest of the map, so tanks cannot reach every part " +
     `of it. Cut-off areas are shaded red. Connect them with openings at least ${opening} map units wide (a grid square is ` +
-    "60) or fill them with polygons. The map cannot be saved until it is playable.");
+    "40) or fill them with polygons. The map cannot be saved until it is playable.");
   await page.mouse.move(0, 0);
   const [red, green, , alpha] = await pixel(ui.area, { x: 120, y: 100 });
   expect(alpha).toBeGreaterThan(0);
   expect(red).toBeGreaterThan(green);
-  expect(await pixel(ui.area, { x: 800, y: 500 })).toEqual([0, 0, 0, 0]);
+  await expectFloor(ui.area, { x: 800, y: 500 });
 
   await page.getByLabel("Map name").fill("Pocket");
-  await page.getByRole("button", { name: "SAVE MAP" }).click();
-  await expect(page.locator("#map-error")).toHaveText("Not saved: this map is not playable with the default settings. " +
-    "1 area is cut off from the rest of the map, so tanks cannot reach every part of it.");
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toHaveAttribute("title",
+    "The map is not playable yet. See the check below the map.");
+  await page.getByLabel("Map name").press("Enter");
   await expect(page.getByRole("status")).toHaveText("UNSAVED CHANGES");
   expect(await storedNames(page)).toEqual([]);
 
   // Filling the pocket leaves no room for a tank there, so the map becomes playable and can be saved.
   await drawPolygon(page, filler);
   await expect(check.title).toHaveText("PLAYABLE");
-  expect(await pixel(ui.area, { x: 10, y: 100 })).toEqual([0, 0, 0, 0]);
+  await page.mouse.move(0, 0);
+  await expectFloor(ui.area, { x: 240, y: 100 });
   await page.getByRole("button", { name: "SAVE MAP" }).click();
   await expect(page.getByRole("status")).toHaveText("SAVED");
   await expect(page.locator("#map-error")).toBeHidden();
@@ -592,8 +645,9 @@ test("maps are checked for cut-off areas and unplayable maps are not saved", asy
   await clickMap(page, { x: 120, y: 100 });
   await expect(ui.count).toHaveText("2 POLYGONS");
   await expect(check.title).toHaveText("NOT PLAYABLE");
-  await page.getByRole("button", { name: "SAVE MAP" }).click();
-  await expect(page.locator("#map-error")).toContainText("Not saved");
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toHaveAttribute("title",
+    "The map is not playable yet. See the check below the map.");
   expect((await storedPolygons(page))[0]).toHaveLength(3);
 
   // Removing a bar reconnects the pocket.
@@ -618,9 +672,236 @@ test("a previously saved unplayable map is flagged when opened", async ({ page }
   await expect(page.getByLabel("Map name")).toHaveValue("Old pocket");
   await expect(playability(page).title).toHaveText("NOT PLAYABLE");
   await page.getByLabel("Map name").fill("Renamed pocket");
-  await page.getByRole("button", { name: "SAVE MAP" }).click();
-  await expect(page.locator("#map-error")).toContainText("Not saved");
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toHaveAttribute("title",
+    "The map is not playable yet. See the check below the map.");
   expect(await storedNames(page)).toEqual(["Old pocket"]);
+});
+
+test("the map has the arena's cut-corner wall and clicks beyond it snap onto the wall", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const ui = tools(page);
+  await expect(ui.draw).toBeEnabled();
+  await page.mouse.move(0, 0);
+  // The floor and wall are drawn as in the game: plain background beyond the wall and in the cut corners.
+  const background = [0x0a, 0x12, 0x1d, 255];
+
+  for (const corner of [{ x: 15, y: 15 }, { x: 1185, y: 15 }, { x: 1185, y: 705 }, { x: 15, y: 705 }, { x: 600, y: 8 }]) {
+    expect(await pixel(ui.area, corner)).toEqual(background);
+  }
+
+  await expectFloor(ui.area, { x: 600, y: 60 });
+  expect(await pixel(ui.area, { x: 600, y: 60 })).not.toEqual(background);
+
+  // Clicking beyond a corner of the map (into a cut corner) and beyond a straight side places points on the wall.
+  // Each triangle touches the wall at one point, so no pocket is sealed off.
+  await ui.draw.click();
+  await drawPolygon(page, [{ x: 10, y: 10 }, { x: 300, y: 150 }, { x: 150, y: 250 }]);
+  await drawPolygon(page, [{ x: 600, y: 5 }, { x: 700, y: 150 }, { x: 500, y: 150 }]);
+  await expect(ui.problem).toBeEmpty();
+  await expect(ui.count).toHaveText("2 POLYGONS");
+  await expect(playability(page).title).toHaveText("PLAYABLE");
+  await page.getByLabel("Map name").fill("Against the wall");
+  await page.getByRole("button", { name: "SAVE MAP" }).click();
+  await expect(page.getByRole("status")).toHaveText("SAVED");
+  const [[[corner], [top]]] = await storedPolygons(page);
+  // The point on the cut from (120, 32) to (36, 126) nearest to the click at (10, 10).
+  expectClose([corner], [{ x: 82, y: 75 }]);
+  expect(top).toEqual({ x: 600, y: 32 });
+});
+
+async function storedMaps(page: Page): Promise<{ version: number; maps: { name: string; cuts: number[] }[] }> {
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), STORAGE_KEY);
+}
+
+// With the shallowest cuts (every random number 0), the top-left cut runs from (84, 32) to (36, 94); with the deepest
+// (every random number just under 1), from (156, 32) to (36, 158). (79, 78) lies between them, 24 units from each,
+// so it is floor with the shallowest cuts and beyond the wall with the deepest.
+const shallowCuts = [0.07, 0.87, 0.13, 0.78, 0.87, 0.07, 0.78, 0.13];
+const probe = { x: 79, y: 78 };
+
+/** Beyond the wall the canvas is the #0a121d background (green 0x12), perhaps tinted by the wall's glow; the floor
+ * is brighter (its gradient darkens towards the wall, to green 0x1c at the least, and the glow brightens it). */
+async function isBeyondWall(area: Locator, point: Point): Promise<boolean> {
+  const [, green] = await pixel(area, point);
+  expect(green < 0x1a || green >= 0x1e, `green ${green} is clearly floor or background`).toBe(true);
+  return green < 0x1a;
+}
+
+test("new maps get a random wall, which can be randomized again and is saved with the map", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const ui = tools(page);
+  const wall = page.getByRole("button", { name: "Randomize wall" });
+  await expect(wall).toBeEnabled();
+  await page.evaluate(() => { Math.random = () => 0.999; });
+  await wall.click();
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, probe)).toBe(true);
+
+  await page.evaluate(() => { Math.random = () => 0; });
+  await wall.click();
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, probe)).toBe(false);
+  await expect(ui.count).toHaveText("0 POLYGONS");
+  await page.getByLabel("Map name").fill("Shallow");
+  await page.getByRole("button", { name: "SAVE MAP" }).click();
+  await expect(page.getByRole("status")).toHaveText("SAVED");
+  const stored = await storedMaps(page);
+  expect(stored.version).toBe(3);
+  expect(stored.maps[0].cuts.map((cut) => Math.round(cut * 100) / 100)).toEqual(shallowCuts);
+
+  // A new wall is an unsaved change; the saved map keeps its own wall after a reload.
+  await page.evaluate(() => { Math.random = () => 0.999; });
+  await wall.click();
+  await expect(page.getByRole("status")).toHaveText("UNSAVED CHANGES");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  await expect(page.getByLabel("Map name")).toHaveValue("Shallow");
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, probe)).toBe(false);
+
+  // A new map gets its own random wall.
+  await page.evaluate(() => { Math.random = () => 0.999; });
+  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, probe)).toBe(true);
+});
+
+test("a new wall that leaves polygons outside it flags them until they are fixed", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const ui = tools(page);
+  const check = playability(page);
+  await ui.draw.click();
+  // Inside the medium wall, but partly beyond the deepest cut.
+  await drawPolygon(page, [{ x: 110, y: 60 }, { x: 220, y: 70 }, { x: 160, y: 140 }]);
+  await expect(check.title).toHaveText("PLAYABLE");
+
+  await page.evaluate(() => { Math.random = () => 0.999; });
+  await page.getByRole("button", { name: "Randomize wall" }).click();
+  await expect(check.title).toHaveText("NOT PLAYABLE");
+  await expect(check.detail).toContainText("1 polygon reaches outside the arena wall.");
+  await page.getByLabel("Map name").fill("Too deep");
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toHaveAttribute("title",
+    "The map is not playable yet. See the check below the map.");
+
+  await page.evaluate(() => { Math.random = () => 0.5; });
+  await page.getByRole("button", { name: "Randomize wall" }).click();
+  await expect(check.title).toHaveText("PLAYABLE");
+  await page.getByRole("button", { name: "SAVE MAP" }).click();
+  await expect(page.getByRole("status")).toHaveText("SAVED");
+});
+
+test("undo and redo step through points, polygons, deletions, and walls", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const ui = tools(page);
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await expect(ui.draw).toBeEnabled();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+
+  await ui.draw.click();
+  await drawPolygon(page, square);
+  await expect(ui.count).toHaveText("1 POLYGON");
+  await clickMap(page, { x: 600, y: 100 });
+  await clickMap(page, { x: 900, y: 100 });
+  await expect(ui.hint).toContainText("2 of 3 points placed");
+
+  // Undo removes the last point, then the next, then the closed polygon comes back as an unfinished one.
+  await undo.click();
+  await expect(ui.hint).toContainText("1 of 3 points placed");
+  await undo.click();
+  await expect(ui.hint).toHaveText("Click in the map to place the first point.");
+  await undo.click();
+  await expect(ui.count).toHaveText("0 POLYGONS");
+  await expect(ui.hint).toContainText("4 points placed");
+  await expect(redo).toBeEnabled();
+
+  // Redo closes it again; keyboard shortcuts work too.
+  await redo.click();
+  await expect(ui.count).toHaveText("1 POLYGON");
+  await page.keyboard.press("Control+z");
+  await expect(ui.count).toHaveText("0 POLYGONS");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(ui.count).toHaveText("1 POLYGON");
+
+  // Deleting a polygon and a new wall can be undone.
+  await ui.erase.click();
+  await clickMap(page, { x: 200, y: 200 });
+  await expect(ui.count).toHaveText("0 POLYGONS");
+  await undo.click();
+  await expect(ui.count).toHaveText("1 POLYGON");
+  await page.evaluate(() => { Math.random = () => 0; });
+  await page.getByRole("button", { name: "Randomize wall" }).click();
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, probe)).toBe(false);
+  await undo.click();
+  await page.mouse.move(0, 0);
+  expect(await isBeyondWall(ui.area, { x: 70, y: 50 })).toBe(true);
+
+  // A new edit clears what could be redone; opening another map starts a new history.
+  await clickMap(page, { x: 200, y: 200 });
+  await expect(redo).toBeDisabled();
+  await expect(undo).toBeEnabled();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+});
+
+test("a new random wall on an untouched new map is an unsaved change", async ({ page }) => {
+  await page.goto("/map-editor.html");
+  const status = page.getByRole("status");
+  await expect(page.getByRole("button", { name: "Randomize wall" })).toBeEnabled();
+  await expect(status).toHaveText("");
+  await page.evaluate(() => { Math.random = () => 0; });
+  await page.getByRole("button", { name: "Randomize wall" }).click();
+  await expect(status).toHaveText("UNSAVED CHANGES");
+
+  // Leaving asks first.
+  let prompted = false;
+  page.once("dialog", (dialog) => {
+    prompted = true;
+    void dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "NEW MAP" }).click();
+  expect(prompted).toBe(true);
+  await expect(status).toHaveText("UNSAVED CHANGES");
+});
+
+test("polygons from older maps that reach outside the wall are flagged and block saving", async ({ page }) => {
+  const inside = [{ x: 300, y: 200 }, { x: 500, y: 200 }, { x: 500, y: 400 }, { x: 300, y: 400 }];
+  const corner = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+  await page.addInitScript(({ key, polygons }) => {
+    if (!localStorage.getItem(key)) {
+      const time = new Date(0).toISOString();
+      localStorage.setItem(key, JSON.stringify({
+        version: 2,
+        maps: [{ id: "old", name: "Old corner", createdAt: time, updatedAt: time, polygons }]
+      }));
+    }
+  }, { key: STORAGE_KEY, polygons: [inside, corner] });
+  await page.goto("/map-editor.html");
+  const check = playability(page);
+  await expect(check.title).toHaveText("NOT PLAYABLE");
+  await expect(check.detail).toHaveText("1 polygon reaches outside the arena wall. The polygons outlined in red need to " +
+    "be deleted and redrawn inside the wall, or randomize the wall again. The map cannot be saved until it is playable.");
+  await page.mouse.move(0, 0);
+  // The polygon's edge inside the wall is outlined in red.
+  const [red, green] = await pixel(tools(page).area, { x: 100, y: 90 });
+  expect(red).toBeGreaterThan(green);
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "SAVE MAP" })).toHaveAttribute("title",
+    "The map is not playable yet. See the check below the map.");
+
+  // Deleting it makes the map playable again.
+  await tools(page).erase.click();
+  await clickMap(page, { x: 90, y: 90 });
+  await expect(check.title).toHaveText("PLAYABLE");
+  await page.getByRole("button", { name: "SAVE MAP" }).click();
+  await expect(page.getByRole("status")).toHaveText("SAVED");
+  expect(await storedPolygons(page)).toEqual([[inside]]);
 });
 
 test("the editor is disabled when the default settings cannot be loaded", async ({ page }) => {
@@ -669,7 +950,9 @@ test("editor polygons are drawn exactly like obstacles in the game", async ({ pa
     render(gameCanvas, new Game({ ...config, bots: { ...config.bots, count: 0 } }, () => 0.5, arena));
     const editorCanvas = make();
     // Draw twice with other state in between, as happens while the pointer moves.
-    const view = { tool: "none", polygons: [obstacle], draft: [], pointer: null, pointerValid: true, hovered: -1, playability: null };
+    const view = {
+      tool: "none", boundary, polygons: [obstacle], draft: [], pointer: null, pointerValid: true, hovered: -1, playability: null
+    };
     drawEditor(editorCanvas, { ...view, tool: "draw", draft: [{ x: 100, y: 100 }, { x: 200, y: 100 }], pointer: { x: 150, y: 300 } });
     drawEditor(editorCanvas, view);
     const pixels = (canvas: HTMLCanvasElement) =>

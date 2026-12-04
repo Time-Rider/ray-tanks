@@ -1,12 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  closeProblem, MAP_HEIGHT, MAP_WIDTH, MIN_POINT_SPACING, nextPointProblem, pointTouchesPolygon, polygonArea,
-  polygonAt, segmentsIntersect, snapToMap
+  closeProblem, insideMap, DEFAULT_MAP_BOUNDARY, mapBoundary, MAP_HEIGHT, MAP_WIDTH, MIN_POINT_SPACING, nextPointProblem, pointTouchesPolygon,
+  polygonArea, polygonAt, segmentsIntersect, snapToMap
 } from "../src/map-polygons.ts";
-import type { Vector } from "../src/geometry.ts";
+import { distanceToSegment, edges, type Vector } from "../src/geometry.ts";
+import { CORNER_CUT_RANGES, type CornerCuts } from "../src/arena-boundary.ts";
 
-const p = (x: number, y: number): Vector => ({ x, y });
+/** A point in map units. */
+const v = (x: number, y: number): Vector => ({ x, y });
+/** Test shapes are drawn relative to (300, 200), which keeps every point well inside the map's wall. */
+const p = (x: number, y: number): Vector => v(x + 300, y + 200);
+const distanceToWall = (point: Vector) => Math.min(...edges(DEFAULT_MAP_BOUNDARY).map((edge) => distanceToSegment(point, edge)));
 
 /** Adds points one by one, failing if any is rejected. */
 function polyline(...points: Vector[]): Vector[] {
@@ -25,10 +30,40 @@ function polylineBeside(others: Vector[][], ...points: Vector[]): Vector[] {
   return result;
 }
 
-test("points snap to whole map units inside the map", () => {
-  assert.deepEqual(snapToMap(p(10.4, 20.6)), p(10, 21));
-  assert.deepEqual(snapToMap(p(-5, -0.2)), p(0, 0));
-  assert.deepEqual(snapToMap(p(MAP_WIDTH + 3, MAP_HEIGHT + 9)), p(MAP_WIDTH, MAP_HEIGHT));
+test("the map's wall is the arena shape with cut corners, inset from the map's edges", () => {
+  assert.deepEqual(DEFAULT_MAP_BOUNDARY, [v(120, 32), v(1080, 32), v(1164, 126), v(1164, 594), v(1080, 688), v(120, 688),
+    v(36, 594), v(36, 126)]);
+  assert.equal(insideMap(v(600, 360), DEFAULT_MAP_BOUNDARY), true);
+  assert.equal(insideMap(v(600, 32), DEFAULT_MAP_BOUNDARY), true, "on the wall");
+  assert.equal(insideMap(v(600, 31), DEFAULT_MAP_BOUNDARY), false);
+  assert.equal(insideMap(v(40, 40), DEFAULT_MAP_BOUNDARY), false, "in a cut corner");
+  assert.equal(insideMap(v(0, 0), DEFAULT_MAP_BOUNDARY), false);
+});
+
+test("points snap to whole map units, and points beyond the wall snap onto it", () => {
+  assert.deepEqual(snapToMap(v(310.4, 220.6), DEFAULT_MAP_BOUNDARY), v(310, 221));
+  assert.deepEqual(snapToMap(v(600, -20), DEFAULT_MAP_BOUNDARY), v(600, 32));
+  assert.deepEqual(snapToMap(v(MAP_WIDTH + 3, 300.2), DEFAULT_MAP_BOUNDARY), v(1164, 300));
+  assert.deepEqual(snapToMap(v(119.6, 31), DEFAULT_MAP_BOUNDARY), v(120, 32), "onto a corner of the wall");
+
+  // Clicks in a cut corner or off the map land on the nearest part of the wall.
+  for (const point of [v(-5, -0.2), v(40, 40), v(MAP_WIDTH + 3, MAP_HEIGHT + 9), v(1150, 20), v(10, 700)]) {
+    const snapped = snapToMap(point, DEFAULT_MAP_BOUNDARY);
+    assert.equal(insideMap(snapped, DEFAULT_MAP_BOUNDARY), true, `${point.x},${point.y} snaps inside`);
+    assert.ok(distanceToWall(snapped) < 1.5, `${point.x},${point.y} snaps onto the wall`);
+  }
+
+  for (let x = -100; x <= MAP_WIDTH + 100; x += 7) {
+    for (let y = -100; y <= MAP_HEIGHT + 100; y += 7) {
+      assert.equal(insideMap(snapToMap(v(x, y), DEFAULT_MAP_BOUNDARY), DEFAULT_MAP_BOUNDARY), true, `${x},${y}`);
+    }
+  }
+});
+
+test("points outside the wall are rejected", () => {
+  assert.match(nextPointProblem([], v(40, 40)) ?? "", /inside the arena wall/);
+  assert.match(nextPointProblem(polyline(p(0, 0)), v(600, 20)) ?? "", /inside the arena wall/);
+  assert.equal(nextPointProblem([], v(600, 32)), null, "points on the wall are allowed");
 });
 
 test("polygon area ignores winding direction", () => {
@@ -61,9 +96,9 @@ test("points too close to an existing point of the polygon are rejected", () => 
   assert.equal(nextPointProblem(points, p(200 + MIN_POINT_SPACING, 100)), null);
 });
 
-test("clicking the first point again points the user to right-click", () => {
+test("the first point cannot be added again; the message says how to close the polygon", () => {
   const points = polyline(p(100, 100), p(200, 100), p(150, 200));
-  assert.match(nextPointProblem(points, p(101, 101)) ?? "", /Right-click to close/);
+  assert.match(nextPointProblem(points, p(101, 101)) ?? "", /Click it or right-click to close/);
 });
 
 test("an edge that crosses or touches an earlier edge is rejected", () => {
@@ -166,4 +201,21 @@ test("polygons drawn in a gap between others are accepted", () => {
   const others = [...existing, [p(300, 100), p(400, 100), p(400, 200), p(300, 200)]];
   const between = polylineBeside(others, p(210, 100), p(290, 100), p(290, 200), p(210, 200));
   assert.equal(closeProblem(between, others), null);
+});
+
+test("each map's own wall decides where points snap and whether a polygon can be closed", () => {
+  // The deepest cuts: a click at (100, 60) is inside the medium wall but beyond this one.
+  const deepest = CORNER_CUT_RANGES.map(([min, max], index) => [max, min, max, min, min, max, min, max][index]) as unknown as CornerCuts;
+  const wall = mapBoundary(deepest);
+  assert.equal(insideMap(v(100, 60), DEFAULT_MAP_BOUNDARY), true);
+  assert.equal(insideMap(v(100, 60), wall), false);
+  const snapped = snapToMap(v(100, 60), wall);
+  assert.equal(insideMap(snapped, wall), true);
+  assert.ok(Math.min(...edges(wall).map((edge) => distanceToSegment(snapped, edge))) < 1.5);
+  assert.match(nextPointProblem([], v(100, 60), [], wall) ?? "", /inside the arena wall/);
+
+  // A polygon started inside the medium wall cannot be closed after the wall changes to leave it outside.
+  const started = polyline(v(100, 60), v(300, 80), v(200, 200));
+  assert.equal(closeProblem(started), null);
+  assert.match(closeProblem(started, [], wall) ?? "", /outside the arena wall/);
 });

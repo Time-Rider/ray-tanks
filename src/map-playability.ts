@@ -1,5 +1,6 @@
+import { insideConvex } from "./arena-boundary.ts";
 import { pointInPolygon, type Vector } from "./geometry.ts";
-import { MAP_HEIGHT, MAP_WIDTH, type Polygon } from "./map-polygons.ts";
+import { DEFAULT_MAP_BOUNDARY, MAP_HEIGHT, MAP_WIDTH, type Polygon } from "./map-polygons.ts";
 
 /**
  * Where tanks can be, grouped into areas that tanks can travel between. A playable map has exactly one area.
@@ -14,6 +15,11 @@ export interface PlayabilityReport {
   /** Distance between sampled positions, in map units. */
   spacing: number;
   radius: number;
+  /**
+   * Indices of polygons that reach outside the wall. The editor cannot draw these, but maps saved before the wall
+   * had cut corners can contain them.
+   */
+  outside: number[];
 }
 
 interface Bucket {
@@ -44,17 +50,18 @@ export function defaultSpacing(radius: number): number {
 
 /**
  * Finds where a tank of `radius` can be and which of those places connect, on a grid of `spacing`.
- * Map edges are solid walls. Neighbouring positions connect only if a tank can slide between them
- * without touching a polygon, so reported connections are real; corridors narrower than about
+ * The convex `boundary` (the map's wall) is solid, like the polygons. Neighbouring positions connect only if a tank
+ * can slide between them without touching a wall, so reported connections are real; corridors narrower than about
  * 2 × radius + 2 × spacing may be reported as blocked.
  */
 export function analyzePlayability(
   polygons: readonly Polygon[],
   radius: number,
   spacing = defaultSpacing(radius),
-  width = MAP_WIDTH,
-  height = MAP_HEIGHT
+  boundary: readonly Vector[] = DEFAULT_MAP_BOUNDARY
 ): PlayabilityReport {
+  const width = MAP_WIDTH;
+  const height = MAP_HEIGHT;
   // Only walls within this distance of a bucket can block a position or step inside it.
   const reach = radius + spacing;
   const bucketColumns = Math.ceil(width / BUCKET_SIZE);
@@ -77,6 +84,14 @@ export function analyzePlayability(
       }
     }
   };
+
+  // The wall blocks tanks like polygon edges do. Its corners need no entry in `vertices`: the wall is convex, so
+  // its corners point away from the open space and cannot poke into a step between two free positions.
+  for (const [index, a] of boundary.entries()) {
+    const b = boundary[(index + 1) % boundary.length];
+    forBuckets(Math.min(a.x, b.x) - reach, Math.min(a.y, b.y) - reach, Math.max(a.x, b.x) + reach,
+      Math.max(a.y, b.y) + reach, (bucket) => bucket.edges.push(a.x, a.y, b.x, b.y));
+  }
 
   for (const polygon of polygons) {
     const xs = polygon.map((point) => point.x);
@@ -107,8 +122,8 @@ export function analyzePlayability(
     bucketOf[index] = Math.min(bucketRows - 1, Math.floor(y / BUCKET_SIZE)) * bucketColumns +
       Math.min(bucketColumns - 1, Math.floor(x / BUCKET_SIZE));
 
-    // The map is a rectangle, so staying `radius` from its edges keeps the whole tank inside.
-    if (x < radius || x > width - radius || y < radius || y > height - radius) {
+    // Inside the wall and (checked below with the other walls) at least `radius` from it keeps the whole tank inside.
+    if (!insideConvex({ x, y }, boundary)) {
       continue;
     }
 
@@ -208,12 +223,19 @@ export function analyzePlayability(
     }))),
     mainArea,
     spacing,
-    radius
+    radius,
+    outside: polygons.flatMap((polygon, index) => polygon.every((point) => insideConvex(point, boundary)) ? [] : [index])
   };
 }
 
 /** Explains why the map is not playable, or returns null if it is. */
 export function playabilityProblem(report: PlayabilityReport): string | null {
+  const outside = report.outside.length;
+
+  if (outside > 0) {
+    return `${outside} ${outside === 1 ? "polygon reaches" : "polygons reach"} outside the arena wall.`;
+  }
+
   if (report.areaSizes.length === 0) {
     return "There is no open space large enough for a tank.";
   }

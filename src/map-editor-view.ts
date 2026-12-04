@@ -1,12 +1,14 @@
 import type { Vector } from "./geometry.ts";
 import type { PlayabilityReport } from "./map-playability.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type Polygon } from "./map-polygons.ts";
-import { drawObstacles } from "./render.ts";
+import { drawArenaFloor, drawObstacles } from "./render.ts";
 
 export type EditorTool = "none" | "draw" | "erase";
 
 export interface EditorView {
   tool: EditorTool;
+  /** The map's outer wall. */
+  boundary: readonly Vector[];
   polygons: readonly Polygon[];
   /** Points of the polygon being drawn. */
   draft: readonly Vector[];
@@ -16,7 +18,7 @@ export interface EditorView {
   pointerValid: boolean;
   /** Polygon the eraser would delete. */
   hovered: number;
-  /** Result of the last playability check; its cut-off areas are shaded. */
+  /** Result of the last playability check; its cut-off areas are shaded and polygons outside the wall outlined. */
   playability: PlayabilityReport | null;
 }
 
@@ -128,6 +130,8 @@ export function drawEditor(canvas: HTMLCanvasElement, view: EditorView): void {
   ctx.lineJoin = "miter";
   ctx.lineCap = "butt";
   ctx.setLineDash([]);
+  // The floor and the cut-corner wall are drawn by the game's renderer, so the map looks as it will in the arena.
+  drawArenaFloor(ctx, view.boundary, MAP_WIDTH, MAP_HEIGHT);
 
   const cutOff = view.playability && cutOffAreas(view.playability, pixelWidth, pixelHeight);
 
@@ -139,6 +143,15 @@ export function drawEditor(canvas: HTMLCanvasElement, view: EditorView): void {
   drawObstacles(ctx, view.polygons, MAP_WIDTH, MAP_HEIGHT);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+
+  // Polygons from older maps can reach past the wall; they are outlined until they are deleted.
+  for (const index of view.playability?.outside ?? []) {
+    tracePath(ctx, view.polygons[index], true);
+    ctx.strokeStyle = INVALID;
+    ctx.lineWidth = 2.5 * px;
+    ctx.stroke();
+  }
+
   const doomed = view.tool === "erase" ? view.polygons[view.hovered] : undefined;
 
   if (doomed) {

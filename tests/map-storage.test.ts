@@ -4,6 +4,7 @@ import {
   clonePolygons, samePolygons, createMapId, deleteMap, loadMaps, MAP_NAME_MAX_LENGTH, MAP_STORAGE_KEY, saveMap, validateMapName,
   type MapStorage, type StoredMap
 } from "../src/map-storage.ts";
+import { MEDIUM_CORNER_CUTS } from "../src/arena-boundary.ts";
 
 class MemoryStorage implements MapStorage {
   readonly values = new Map<string, string>();
@@ -36,7 +37,8 @@ function map(id: string, name: string): StoredMap {
     name,
     createdAt: time.toISOString(),
     updatedAt: time.toISOString(),
-    polygons: []
+    polygons: [],
+    cuts: [...MEDIUM_CORNER_CUTS]
   };
 }
 
@@ -52,7 +54,7 @@ test("saving a new map stores a versioned record and returns it", () => {
   assert.deepEqual(saved, map("canyon", "Canyon"));
   assert.deepEqual(maps, [saved]);
   assert.deepEqual(JSON.parse(storage.getItem(MAP_STORAGE_KEY) ?? ""), {
-    version: 2,
+    version: 3,
     maps: [saved]
   });
   assert.deepEqual(loadMaps(storage), [saved]);
@@ -78,7 +80,8 @@ test("saving an existing map renames it and keeps its id and creation time", () 
     name: "New",
     createdAt: time.toISOString(),
     updatedAt: later.toISOString(),
-    polygons: []
+    polygons: [],
+    cuts: [...MEDIUM_CORNER_CUTS]
   });
   assert.deepEqual(maps.map((item) => item.id), ["a", "b"]);
   assert.deepEqual(loadMaps(storage), maps);
@@ -103,7 +106,8 @@ test("saving a map deleted elsewhere stores it again under the same id", () => {
     name: "Back",
     createdAt: later.toISOString(),
     updatedAt: later.toISOString(),
-    polygons: []
+    polygons: [],
+    cuts: [...MEDIUM_CORNER_CUTS]
   });
 });
 
@@ -143,7 +147,7 @@ test("deleting removes only the requested map", () => {
 test("unreadable saved data is reported instead of treated as empty", () => {
   assert.throws(() => loadMaps(storageWith("{broken")), /invalid JSON/);
   assert.throws(() => loadMaps(storageWith([])), /unsupported format/);
-  assert.throws(() => loadMaps(storageWith({ version: 3, maps: [] })), /unsupported format \(expected version 2\)/);
+  assert.throws(() => loadMaps(storageWith({ version: 4, maps: [] })), /unsupported format \(expected version 3\)/);
   assert.throws(() => loadMaps(storageWith({ version: 2, maps: {} })), /unsupported format/);
   assert.throws(() => loadMaps(storageWith({ version: 2, maps: [{ ...map("a", "A"), name: " " }] })),
     /Saved map 1 is malformed/);
@@ -195,14 +199,50 @@ test("polygons are saved with the map and copied rather than shared", () => {
   assert.deepEqual(loadMaps(storage)[0].polygons, []);
 });
 
-test("version 1 maps are upgraded with no polygons and rewritten as version 2 on save", () => {
+test("version 1 maps are upgraded with no polygons and rewritten as the current version on save", () => {
   const { polygons: _unused, ...legacy } = map("old", "Legacy");
   const storage = storageWith({ version: 1, maps: [legacy, { ...map("other", "Other"), polygons: "ignored" }] });
   assert.deepEqual(loadMaps(storage), [map("old", "Legacy"), map("other", "Other")]);
   saveMap(storage, { id: "old", name: "Legacy", polygons: [triangle] }, later);
   const stored = JSON.parse(storage.getItem(MAP_STORAGE_KEY) ?? "");
-  assert.equal(stored.version, 2);
+  assert.equal(stored.version, 3);
   assert.deepEqual(stored.maps.map((item: StoredMap) => item.polygons), [[triangle], []]);
+});
+
+const cuts = [0.07, 0.93, 0.2, 0.8, 0.88, 0.12, 0.79, 0.21] as const;
+
+test("each map stores its wall's corner cuts", () => {
+  const storage = new MemoryStorage();
+  const { map: saved } = saveMap(storage, { id: null, name: "Walled", polygons: [], cuts }, time, () => "w");
+  assert.deepEqual(saved.cuts, cuts);
+  assert.deepEqual(loadMaps(storage)[0].cuts, cuts);
+  // Saving without cuts keeps the map's own; new maps without cuts get medium ones.
+  assert.deepEqual(saveMap(storage, { id: "w", name: "Renamed", polygons: [] }, later).map.cuts, cuts);
+  assert.deepEqual(saveMap(storage, { id: null, name: "Plain", polygons: [] }, later, () => "p").map.cuts,
+    MEDIUM_CORNER_CUTS);
+  const changed = [...cuts] as [number, number, number, number, number, number, number, number];
+  changed[0] = 0.1;
+  assert.deepEqual(saveMap(storage, { id: "w", name: "Renamed", polygons: [], cuts: changed }, later).map.cuts, changed);
+});
+
+test("version 2 maps get the medium corner cuts their wall always had", () => {
+  const { cuts: _unused, ...older } = { ...map("old", "Older"), polygons: [triangle] };
+  const storage = storageWith({ version: 2, maps: [older] });
+  assert.deepEqual(loadMaps(storage), [{ ...map("old", "Older"), polygons: [triangle] }]);
+  assert.deepEqual(loadMaps(storage)[0].cuts, MEDIUM_CORNER_CUTS);
+});
+
+test("missing or out-of-range corner cuts are malformed, and invalid cuts are not saved", () => {
+  for (const bad of [undefined, [], [...cuts, 0.5], cuts.slice(0, 7), [0.2, ...cuts.slice(1)], ["0.1", ...cuts.slice(1)],
+    [Number.NaN, ...cuts.slice(1)]]) {
+    assert.throws(() => loadMaps(storageWith({ version: 3, maps: [{ ...map("a", "A"), cuts: bad }] })),
+      /Saved map 1 is malformed/, JSON.stringify(bad));
+  }
+
+  const storage = new MemoryStorage();
+  const wrong = [0.5, ...cuts.slice(1)] as unknown as typeof cuts;
+  assert.throws(() => saveMap(storage, { id: null, name: "Bad", polygons: [], cuts: wrong }, time, ids), /wall is invalid/);
+  assert.equal(storage.writes, 0);
 });
 
 test("polygon lists compare by value and clone deeply", () => {

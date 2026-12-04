@@ -2,11 +2,14 @@ import type { Arena, Random } from "./arena.ts";
 import type { GameConfig } from "./config.ts";
 import { edges, type Vector } from "./geometry.ts";
 import { analyzePlayability, playabilityProblem } from "./map-playability.ts";
-import { MAP_HEIGHT, MAP_WIDTH, type Polygon } from "./map-polygons.ts";
+import { MEDIUM_CORNER_CUTS, type CornerCuts } from "./arena-boundary.ts";
+import { MAP_HEIGHT, MAP_WIDTH, mapBoundary, type Polygon } from "./map-polygons.ts";
 
 export interface CustomMap {
   name: string;
   polygons: readonly Polygon[];
+  /** The map's wall; medium cuts if it has none. */
+  cuts?: CornerCuts;
 }
 
 /** Spawn points are at least this many tank radii apart, as in generated arenas. */
@@ -55,14 +58,19 @@ function chooseSpawns(positions: Float64Array, count: number, gap: number, rando
 }
 
 /**
- * Builds a game arena from a map made in the editor: the map's rectangle is the outer wall and its
- * polygons are the obstacles. The map is checked with the current settings (tank size can differ from the
+ * Builds a game arena from a map made in the editor: the cut-corner wall from the map's own corner cuts (as shown
+ * in the editor) is the outer wall and the map's polygons are the obstacles. The map is checked with the current settings (tank size can differ from the
  * defaults it was saved with) and one spread-out spawn point is chosen per tank.
  */
 export function createCustomArena(map: CustomMap, config: GameConfig, random: Random = Math.random): Arena {
   const radius = config.tank.radius;
-  const report = analyzePlayability(map.polygons, radius);
+  const boundary = mapBoundary(map.cuts ?? MEDIUM_CORNER_CUTS);
+  const report = analyzePlayability(map.polygons, radius, undefined, boundary);
   const problem = playabilityProblem(report);
+
+  if (report.outside.length > 0) {
+    throw new Error(`Map "${map.name}" cannot be played: ${problem} Fix it in the map editor.`);
+  }
 
   if (problem) {
     throw new Error(`Map "${map.name}" is not playable with the current settings. ${problem} ` +
@@ -77,12 +85,6 @@ export function createCustomArena(map: CustomMap, config: GameConfig, random: Ra
       "Reduce the bot count or tank radius in Settings.");
   }
 
-  const boundary = [
-    { x: 0, y: 0 },
-    { x: MAP_WIDTH, y: 0 },
-    { x: MAP_WIDTH, y: MAP_HEIGHT },
-    { x: 0, y: MAP_HEIGHT }
-  ];
   const obstacles = map.polygons.map((polygon) => polygon.map((point) => ({ x: point.x, y: point.y })));
   return {
     boundary,

@@ -12,7 +12,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test --experimental-test-coverage tests/*.test.ts",
     "e2e": "bash tools/playwright.sh",
-    "e2e:install": "bash tools/playwright.sh --install-only"
+    "e2e:install": "bash tools/playwright.sh --install-only",
+    "bots": "node tools/bot-arena.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.58.2",

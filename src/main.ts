@@ -1,11 +1,14 @@
 import "./style.css";
 import { loadConfig, type GameConfig } from "./config.ts";
 import { Game, type Controls } from "./game.ts";
-import { render } from "./render.ts";
+import { render, renderDisplay } from "./render.ts";
 import { SettingsDialog } from "./settings.ts";
 import { formatRemainingTime } from "./match-clock.ts";
 import { createCustomArena } from "./custom-arena.ts";
 import { loadMaps, MAP_STORAGE_KEY, type StoredMap } from "./map-storage.ts";
+import { DEFAULT_GAME_MODE, GAME_MODES, gameMode, type GameMode } from "./game-modes/modes.ts";
+import type { Perception } from "./game-modes/perception.ts";
+import type { Display } from "./game-modes/view.ts";
 
 function element<T extends HTMLElement>(selector: string): T {
   const result = document.querySelector<T>(selector);
@@ -17,9 +20,20 @@ function element<T extends HTMLElement>(selector: string): T {
   return result;
 }
 
+function buttonLabel(button: HTMLElement): HTMLElement {
+  const label = button.querySelector<HTMLElement>(".label");
+
+  if (!label) {
+    throw new Error(`Missing label in button: #${button.id}`);
+  }
+
+  return label;
+}
+
 const canvas = element<HTMLCanvasElement>("#game");
 const leaderboard = element<HTMLDivElement>("#leaderboard");
 const overlay = element<HTMLDivElement>("#overlay");
+const overlayButton = element<HTMLButtonElement>("#overlay-button");
 const error = element<HTMLDivElement>("#error");
 const pauseButton = element<HTMLButtonElement>("#pause-button");
 const newButton = element<HTMLButtonElement>("#new-button");
@@ -27,10 +41,20 @@ const settingsButton = element<HTMLButtonElement>("#settings-button");
 const settingsDialog = element<HTMLDialogElement>("#settings-dialog");
 const mapChoice = element<HTMLSelectElement>("#map-choice");
 const mapChoiceError = element<HTMLParagraphElement>("#map-choice-error");
+const modeChoice = element<HTMLSelectElement>("#game-mode");
 const GENERATED = "";
 const keys = new Set<string>();
 let game: Game;
+/** The selected game mode; it applies to every match until another is chosen. */
+let mode: GameMode = gameMode(DEFAULT_GAME_MODE);
+/** What the player sees of the current game, set up by the mode with the game. */
+let perception: Perception;
+/** The mode's own screen for the current game, or undefined to show the whole arena. */
+let display: Display | undefined;
 let paused = false;
+let awaitingStart = false;
+let pressingPauseButton = false;
+let pressingSettingsButton = false;
 let arenaNumber = 1;
 let lastTime = 0;
 let lastScoreboard = "";
@@ -55,6 +79,8 @@ function stopGame(problem: unknown): void {
   newButton.disabled = true;
   settingsButton.disabled = true;
   mapChoice.disabled = true;
+  modeChoice.disabled = true;
+  overlayButton.disabled = true;
 
   if (settingsDialog.open) {
     settingsDialog.close();
@@ -65,35 +91,72 @@ function stopGame(problem: unknown): void {
 }
 
 function setPaused(value: boolean): void {
-  paused = value;
+  paused = value || awaitingStart;
   keys.clear();
   updateStatus();
   lastTime = 0;
 }
 
+function focusArena(): void {
+  canvas.focus({ preventScroll: true });
+}
+
+function awaitStart(): void {
+  awaitingStart = true;
+  setPaused(true);
+
+  if (!settingsDialog.open) {
+    overlayButton.focus({ preventScroll: true });
+  }
+}
+
+function resume(): void {
+  if (fatalError || !game || game.clock.finished) {
+    return;
+  }
+
+  awaitingStart = false;
+  setPaused(false);
+  focusArena();
+}
+
+function autoPause(): void {
+  if (!fatalError && game && !paused && !game.clock.finished) {
+    setPaused(true);
+  }
+}
+
 function updateStatus(): void {
   const finished = game.clock.finished;
+  const ready = awaitingStart && !finished;
   overlay.classList.toggle("hidden", !paused && !finished);
-  pauseButton.disabled = finished;
-  pauseButton.innerHTML = paused ? "▶ <span>RESUME</span>" : "Ⅱ <span>PAUSE</span>";
-  element("#match-status").textContent = finished ? "MATCH ENDED" : paused ? "PAUSED" : "IN PROGRESS";
-  element("#overlay-kicker").textContent = finished ? "TIME EXPIRED" : "SIMULATION HALTED";
-  element("#overlay-title").textContent = finished ? "MATCH COMPLETE" : "PAUSED";
+  overlayButton.classList.toggle("hidden", finished);
+  buttonLabel(overlayButton).textContent = ready ? "START" : "RESUME";
+  pauseButton.disabled = finished || ready;
+  pauseButton.dataset.paused = String(paused);
+  pauseButton.setAttribute("aria-label", paused ? "Resume" : "Pause");
+  buttonLabel(pauseButton).textContent = paused ? "RESUME" : "PAUSE";
+  element("#match-status").textContent = finished ? "MATCH ENDED" : ready ? "READY" : paused ? "PAUSED" : "IN PROGRESS";
+  element("#overlay-kicker").textContent = finished ? "TIME EXPIRED" : ready ? "ARENA READY" : "SIMULATION HALTED";
+  element("#overlay-title").textContent = finished ? "MATCH COMPLETE" : ready ? "READY?" : "PAUSED";
 
   if (finished) {
     const bestScore = Math.max(...game.tanks.map((tank) => tank.score));
     const winners = game.tanks.filter((tank) => tank.score === bestScore).map((tank) => tank.name);
+    const again = customMap ? "Restart the map to play again." : "Start a new arena to play again.";
     element("#overlay-message").textContent = winners.length === 1
-      ? `${winners[0]} wins with ${bestScore} points. Start a new arena to play again.`
-      : `Tie: ${winners.join(", ")} (${bestScore} points). Start a new arena to play again.`;
+      ? `${winners[0]} wins with ${bestScore} points. ${again}`
+      : `Tie: ${winners.join(", ")} (${bestScore} points). ${again}`;
+  } else if (ready) {
+    element("#overlay-message").textContent = "Press Start when you are ready. Drive with the arrow keys or WASD, fire with Space.";
   } else {
-    element("#overlay-message").textContent = "Press P or pause to resume.";
+    element("#overlay-message").textContent = "Press Resume or P to continue.";
   }
 }
 
 function updateLeaderboard(): void {
   const sorted = [...game.tanks].sort((a, b) => b.score - a.score || a.id - b.id);
-  const state = sorted.map((tank) => `${tank.id}:${tank.score}:${tank.alive}`).join("|");
+  const state = sorted.map((tank) => `${tank.id}:${tank.score}:${tank.alive}:${game.botLevel(tank.id)}`).join("|");
 
   if (state === lastScoreboard) {
     return;
@@ -117,6 +180,14 @@ function updateLeaderboard(): void {
     name.textContent = tank.id === 0 ? "YOU" : tank.name;
     const status = document.createElement("small");
     status.textContent = tank.alive ? "ACTIVE" : "RESPAWNING";
+    const level = game.botLevel(tank.id);
+    const chosen = game.botProfile(tank.id)?.level;
+
+    if (level !== null && chosen !== undefined) {
+      status.textContent += ` · LV ${level}${level < chosen ? "↓" : ""}`;
+      status.title = level < chosen ? `Adaptive difficulty lowered this bot from level ${chosen}.` : "";
+    }
+
     info.append(name, status);
     const score = document.createElement("strong");
     score.className = "score";
@@ -150,7 +221,13 @@ function frame(time: number): void {
 
     lastTime = time;
     element("#match-timer").textContent = formatRemainingTime(game.clock.remaining);
-    render(canvas, game);
+
+    if (display) {
+      renderDisplay(canvas, game, display);
+    } else {
+      render(canvas, game, perception);
+    }
+
     updateLeaderboard();
     requestAnimationFrame(frame);
   } catch (problem) {
@@ -165,25 +242,36 @@ function updateConfigDisplay(): void {
   const layout = `${game.arena.obstacles.length} OBSTACLES / ${config.laser.maxBounces} RICOCHETS`;
   element("#arena-info").textContent = customMap ? `${customMap.name.toUpperCase()} / ${layout}` : layout;
   // Generated arenas get a new layout; custom maps restart the same one.
-  newButton.innerHTML = customMap ? "<span>↻</span> RESTART MAP" : "<span>↻</span> NEW ARENA";
+  buttonLabel(newButton).textContent = customMap ? "RESTART MAP" : "NEW ARENA";
   element("#pilot-count").textContent = `${game.tanks.length} PILOTS`;
   element("#cooldown-label").textContent = `${config.laser.cooldownSeconds} sec cooldown`;
   element("#bounce-label").textContent = `${config.laser.maxBounces} ${config.laser.maxBounces === 1 ? "time" : "times"}`;
+  element("#mode-label").textContent = mode.name.toUpperCase();
+  element(".tip-copy").textContent = mode.tip;
+  modeChoice.title = mode.summary;
 }
 
 function createGame(config: GameConfig): Game {
-  return new Game(config, Math.random, customMap ? createCustomArena(customMap, config) : undefined);
+  return new Game(config, Math.random, customMap ? createCustomArena(customMap, config) : undefined, {
+    vision: mode.vision(config),
+    memorySeconds: mode.memorySeconds?.(config)
+  });
 }
 
+/** Builds the selected arena; on failure the current match, perception, and display are kept. */
 function restartGame(config: GameConfig): void {
   const next = createGame(config);
+  const nextPerception = mode.setUp(next);
   game = next;
+  perception = nextPerception;
+  display = mode.createDisplay?.(game, perception);
   arenaNumber++;
   element("#arena-number").textContent = `ARENA ${String(arenaNumber).padStart(2, "0")}`;
   updateConfigDisplay();
   updateStatus();
   error.classList.add("hidden");
   lastScoreboard = "";
+  awaitStart();
 }
 
 document.addEventListener("keydown", (event) => {
@@ -210,7 +298,11 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
 
     if (key === "p" && !event.repeat && game && !game.clock.finished) {
-      setPaused(!paused);
+      if (paused) {
+        resume();
+      } else {
+        setPaused(true);
+      }
     } else {
       keys.add(key);
     }
@@ -221,11 +313,56 @@ document.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase(
 
 window.addEventListener("blur", () => {
   keys.clear();
+  autoPause();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    autoPause();
+  }
+});
+
+canvas.addEventListener("blur", () => {
+  if (!pressingPauseButton && !pressingSettingsButton) {
+    autoPause();
+  }
+});
+
+pauseButton.addEventListener("pointerdown", () => {
+  pressingPauseButton = true;
+});
+
+pauseButton.addEventListener("pointercancel", () => {
+  pressingPauseButton = false;
+});
+
+settingsButton.addEventListener("pointerdown", () => {
+  pressingSettingsButton = true;
+});
+
+settingsButton.addEventListener("pointercancel", () => {
+  pressingSettingsButton = false;
+});
+
+window.addEventListener("pointerup", () => {
+  pressingPauseButton = false;
+  pressingSettingsButton = false;
 });
 
 pauseButton.addEventListener("click", () => {
   if (game && !game.clock.finished) {
-    setPaused(!paused);
+    if (paused) {
+      resume();
+    } else {
+      setPaused(true);
+    }
+  }
+  pressingPauseButton = false;
+});
+
+overlayButton.addEventListener("click", () => {
+  if (awaitingStart || paused) {
+    resume();
   }
 });
 
@@ -236,13 +373,14 @@ newButton.addEventListener("click", () => {
 
   try {
     restartGame(game.config);
-    setPaused(false);
   } catch (problem) {
     showError(problem, "Unable to start a new arena");
   }
 });
 
 settingsButton.addEventListener("click", () => {
+  pressingSettingsButton = false;
+
   if (!game) {
     return;
   }
@@ -319,6 +457,32 @@ mapChoice.addEventListener("change", () => {
   mapChoice.blur();
 });
 
+function listModes(): void {
+  modeChoice.replaceChildren(...GAME_MODES.map((item) => {
+    const option = new Option(item.name, item.id);
+    option.title = item.summary;
+    return option;
+  }));
+  modeChoice.value = mode.id;
+}
+
+// A different mode changes what players can see, so it starts a new match, like choosing a map.
+modeChoice.addEventListener("change", () => {
+  const previous = mode;
+
+  try {
+    mode = gameMode(modeChoice.value);
+    restartGame(game.config);
+  } catch (problem) {
+    mode = previous;
+    modeChoice.value = mode.id;
+    showError(problem, "Unable to start the selected mode");
+  }
+
+  // Return the keyboard to the game; otherwise arrow keys would keep changing the mode.
+  modeChoice.blur();
+});
+
 // Maps saved in the editor in another tab appear without reloading.
 window.addEventListener("storage", (event) => {
   if (event.key === MAP_STORAGE_KEY || event.key === null) {
@@ -330,11 +494,19 @@ async function start(): Promise<void> {
   try {
     const config = await loadConfig();
     game = createGame(config);
+    perception = mode.setUp(game);
+    display = mode.createDisplay?.(game, perception);
 
     settings = new SettingsDialog(settingsDialog, element<HTMLFormElement>("#settings-form"), config, restartGame,
       () => {
         if (!fatalError) {
           setPaused(pausedBeforeSettings);
+
+          if (paused) {
+            overlayButton.focus({ preventScroll: true });
+          } else {
+            focusArena();
+          }
         }
       });
 
@@ -343,7 +515,10 @@ async function start(): Promise<void> {
     newButton.disabled = false;
     listMaps();
     mapChoice.disabled = false;
+    listModes();
+    modeChoice.disabled = false;
     updateConfigDisplay();
+    awaitStart();
     requestAnimationFrame(frame);
   } catch (problem) {
     stopGame(problem);
