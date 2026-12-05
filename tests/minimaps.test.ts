@@ -8,6 +8,7 @@ import {
   KILL_SECONDS, Minimap, minimapRect, RADAR_PERIOD, RADAR_RANGE, sweepAngle, sweptBy, type MinimapContact,
   type MinimapState
 } from "../src/game-modes/minimaps.ts";
+import { fakeCanvas, recordingContext as recordingCanvasContext } from "./canvas-helpers.ts";
 
 const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 const outline = [{ x: 0, y: 0 }, { x: 1200, y: 0 }, { x: 1200, y: 720 }, { x: 0, y: 720 }];
@@ -222,4 +223,43 @@ test("the radar with near terrain sits over the tiny map", () => {
   near(map[1], 216);
   near(map[2], 200);
   near(map[3], 120);
+});
+
+test("the tiny map's and the radar's terrain are drawn once and copied onto each frame until the size changes", () => {
+  const game = makeGame();
+  const pictures: { canvas: HTMLCanvasElement; sizes: [number, number][]; calls: { method: string }[] }[] = [];
+  const minimap = new Minimap(() => {
+    const { context, calls } = recordingCanvasContext();
+    const picture = { ...fakeCanvas(context), calls };
+    pictures.push(picture);
+    return picture.canvas;
+  });
+  // A square radar 200 pixels wide over the tiny map, at a position between pixels.
+  const area = { x: 10.5, y: 20.25, width: 200, height: 200 * (1 + 0.08 + 720 / 1200) };
+  const frame = (center: { x: number; y: number }) => {
+    const { context, calls } = recordingCanvasContext();
+    minimap.draw(context, area, 10, { ...stateFor(game), center });
+    return calls.filter((call) => call.method === "drawImage").map((call) => call.args);
+  };
+
+  const scale = 100 / (160 * RADAR_RANGE);
+  const first = frame({ x: 300, y: 360 });
+  const moved = frame({ x: 310.5, y: 340 });
+  assert.equal(pictures.length, 2);
+  const [radar, map] = pictures;
+  // The radar holds the whole arena at its scale, with a 2-pixel margin; it is copied around the moving center.
+  assert.deepEqual(radar.sizes, [[Math.ceil(1200 * scale) + 4, Math.ceil(720 * scale) + 4]]);
+  assert.deepEqual(first[0], [radar.canvas, 110.5 - 300 * scale - 2, 120.25 - 360 * scale - 2]);
+  assert.deepEqual(moved[0], [radar.canvas, 110.5 - 310.5 * scale - 2, 120.25 - 340 * scale - 2]);
+  // The tiny map starts at the whole pixel before its position, which it keeps within the picture.
+  assert.deepEqual(map.sizes, [[201, 121]]);
+  assert.deepEqual(first[1], [map.canvas, 10, 236]);
+  assert.deepEqual(moved[1], [map.canvas, 10, 236]);
+  assert.ok(map.calls.some((call) => call.method === "rect"));
+
+  // A new size draws both again, on the same canvases.
+  minimap.draw(recordingCanvasContext().context, { ...area, width: 100, height: area.height / 2 }, 10, stateFor(game));
+  assert.equal(pictures.length, 2);
+  assert.equal(radar.sizes.length, 2);
+  assert.equal(map.sizes.length, 2);
 });

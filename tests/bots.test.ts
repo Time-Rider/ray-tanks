@@ -41,7 +41,7 @@ const pillar = [{ x: 280, y: 120 }, { x: 320, y: 120 }, { x: 320, y: 280 }, { x:
 
 test("built-in algorithms are registered once, in order, with Utility AI as the default", () => {
   assert.deepEqual(BUILT_IN_BRAINS.map((module) => module.id), ["utility", "random-walk", "pursuit"]);
-  assert.deepEqual(BUILT_IN_BRAINS.map((module) => module.name), ["Utility AI", "Random walk", "A* pursuit"]);
+  assert.deepEqual(BUILT_IN_BRAINS.map((module) => module.name), ["Utility AI", "Random", "Pursuit"]);
   assert.equal(DEFAULT_ALGORITHM, "utility");
   assert.equal(config.bots.algorithm, "utility");
   assert.deepEqual(brainModules().slice(0, 3), [...BUILT_IN_BRAINS]);

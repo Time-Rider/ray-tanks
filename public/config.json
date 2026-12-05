@@ -46,5 +46,9 @@
   },
   "periscope": {
     "viewRadius": 160
+  },
+  "controls": {
+    "steeringSide": "left",
+    "leaderboardSide": "right"
   }
 }

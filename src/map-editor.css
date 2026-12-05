@@ -20,7 +20,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.editor-field input, .editor-field select {
+.editor-field input {
   width: 100%;
   padding: 9px;
   color: #e5f5f0;
@@ -29,13 +29,20 @@
   border-radius: 0;
   font: 12px "DM Mono", monospace;
 }
-.editor-field input:focus, .editor-field select:focus {
+.editor-field input:focus {
   outline: 1px solid #6df4dc;
   border-color: #6df4dc;
 }
-.editor-field input:disabled, .editor-field select:disabled {
+.editor-field input:disabled {
   opacity: .45;
   cursor: not-allowed;
+}
+/* The saved maps' dropdown, as tall as the name field beside it. */
+.editor-field .dropdown-button {
+  height: auto;
+  padding: 9px;
+  border-color: #3a5055;
+  font-size: 12px;
 }
 .map-status {
   color: #91a6a8;
@@ -249,4 +256,20 @@
   .edit-workspace {
     padding: 16px;
   }
+}
+/* Line icons on text buttons, such as New map's plus and the arrow back to the arena. */
+.button > svg.icon {
+  width: 14px;
+  height: 14px;
+  /* Taller than the button's small text: the negative margins keep it from making the button taller. */
+  margin: -3px 6px -3px 0;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+a.button > svg.icon {
+  margin-right: 0;
 }

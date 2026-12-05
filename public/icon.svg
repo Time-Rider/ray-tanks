@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The Ray Tansk mark: a cyan diamond around a glowing core, on the game's background. It sits well inside the
+       middle 80%, so it is not cut off when a phone crops the icon to a circle or rounded square. -->
+  <defs>
+    <radialGradient id="background" cx="38%" cy="0%" r="110%">
+      <stop offset="0" stop-color="#14202a" />
+      <stop offset="0.55" stop-color="#090e17" />
+    </radialGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="14" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#background)" />
+  <g transform="rotate(45 256 256)">
+    <rect x="161" y="161" width="190" height="190" fill="none" stroke="#6cf4dc" stroke-width="22" />
+    <rect x="219" y="219" width="74" height="74" fill="#63f4dd" filter="url(#glow)" />
+    <rect x="219" y="219" width="74" height="74" fill="#6cf4dc" />
+  </g>
+</svg>

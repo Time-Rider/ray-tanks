@@ -1,3 +1,4 @@
+import { CachedPicture, copyPosition, type CanvasFactory } from "../cached-picture.ts";
 import type { Game } from "../game.ts";
 import type { Vector } from "../geometry.ts";
 import { applyView, type Rect } from "./view.ts";
@@ -83,11 +84,25 @@ function latestKill(state: MinimapState): { kill: Kill; fade: number } | null {
   return kill && fade > 0 ? { kill, fade } : null;
 }
 
+/** Canvas pixels kept around the arena in the radar's terrain picture, for the lines along its edges. */
+const RADAR_TERRAIN_MARGIN = 2;
+
 export class Minimap {
   /** Radar blips: where each enemy was when the sweep last passed over it, and when. */
   private readonly blips = new Map<number, { position: Vector; time: number }>();
   private sweptTo: number | null = null;
   private sweptAt = 0;
+  /**
+   * The terrain of the tiny map and of the radar, drawn once per arena and size and reused every frame. Without
+   * a canvas to draw them on (such as in unit tests), the terrain is drawn directly.
+   */
+  private readonly mapTerrain: CachedPicture;
+  private readonly radarTerrain: CachedPicture;
+
+  constructor(createCanvas?: CanvasFactory) {
+    this.mapTerrain = new CachedPicture(createCanvas);
+    this.radarTerrain = new CachedPicture(createCanvas);
+  }
 
   /** Draws the minimap filling `rect` (canvas pixels): the radar at the top, the tiny map below; `unit` sizes marks. */
   draw(ctx: CanvasRenderingContext2D, rect: Rect, unit: number, state: MinimapState): void {
@@ -101,12 +116,40 @@ export class Minimap {
     const { arena } = state.game;
     const pixel = arena.width / rect.width;
     const dot = pixel * 1.6;
+    const world = { x: 0, y: 0, width: arena.width, height: arena.height };
+    // The picture starts at the whole pixel at or before the map and keeps the map's exact position within it,
+    // so copying it leaves the terrain exactly where it would be drawn.
+    const left = Math.floor(rect.x);
+    const top = Math.floor(rect.y);
+    const inPicture = { ...rect, x: rect.x - left, y: rect.y - top };
+    const terrain = this.mapTerrain.get([arena, rect.x, rect.y, rect.width, rect.height],
+      Math.ceil(rect.x + rect.width) - left, Math.ceil(rect.y + rect.height) - top, (pictureContext) => {
+        pictureContext.beginPath();
+        pictureContext.rect(inPicture.x, inPicture.y, inPicture.width, inPicture.height);
+        pictureContext.clip();
+        applyView(pictureContext, { world, screen: inPicture });
+        drawTerrain(pictureContext, arena, pixel, 0.55);
+      });
+
+    // The picture is already clipped to the map; clipping the copy again would dim the map's edge pixels.
+    // Like the map's view, the copy is placed on the canvas itself, whatever the context's transform.
+    if (terrain) {
+      ctx.save();
+      ctx.resetTransform();
+      ctx.drawImage(terrain, left, top);
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(rect.x, rect.y, rect.width, rect.height);
     ctx.clip();
-    applyView(ctx, { world: { x: 0, y: 0, width: arena.width, height: arena.height }, screen: rect });
-    drawTerrain(ctx, state.game, pixel, 0.55);
+    applyView(ctx, { world, screen: rect });
+
+    if (!terrain) {
+      drawTerrain(ctx, arena, pixel, 0.55);
+    }
+
     drawOutline(ctx, state.outline, pixel);
 
     for (const contact of state.contacts) {
@@ -306,29 +349,35 @@ export class Minimap {
   /**
    * The arena's walls and obstacles around the radar's center, veiled by the radar's background with distance:
    * clear within the first ring, fading across the second, hidden in the third.
+   *
+   * The terrain of the whole arena is drawn once at the radar's scale, and the part around the center is copied
+   * from it, between pixels if need be, so it glides smoothly as the player moves.
    */
   private drawRadarTerrain(
     ctx: CanvasRenderingContext2D, state: MinimapState, cx: number, cy: number, radius: number, scale: number
   ): void {
     const { arena } = state.game;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
-    ctx.translate(-state.center.x, -state.center.y);
-    ctx.lineWidth = 1.2 / scale;
-    tracePolygon(ctx, arena.boundary);
-    ctx.strokeStyle = "rgba(95, 221, 207, 0.8)";
-    ctx.stroke();
+    const margin = RADAR_TERRAIN_MARGIN;
+    const terrain = this.radarTerrain.get([arena, scale], Math.ceil(arena.width * scale) + margin * 2,
+      Math.ceil(arena.height * scale) + margin * 2, (pictureContext) => {
+        pictureContext.setTransform(scale, 0, 0, scale, margin, margin);
+        drawRadarWalls(pictureContext, arena, scale);
+      });
 
-    for (const obstacle of arena.obstacles) {
-      tracePolygon(ctx, obstacle);
-      ctx.fillStyle = "rgba(95, 221, 207, 0.16)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(95, 221, 207, 0.7)";
-      ctx.stroke();
+    if (terrain) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(terrain, copyPosition(cx - state.center.x * scale) - margin, copyPosition(cy - state.center.y * scale) - margin);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.translate(-state.center.x, -state.center.y);
+      drawRadarWalls(ctx, arena, scale);
+      ctx.restore();
     }
-
-    ctx.restore();
 
     const veil = ctx.createRadialGradient(cx, cy, radius / RADAR_RANGE, cx, cy, radius * 2 / RADAR_RANGE);
     veil.addColorStop(0, "rgba(6, 20, 15, 0)");
@@ -344,9 +393,24 @@ function tracePolygon(ctx: CanvasRenderingContext2D, points: readonly Vector[]):
   ctx.closePath();
 }
 
+/** The radar's terrain: the outer wall and obstacles as outlines, in arena units at the radar's `scale`. */
+function drawRadarWalls(ctx: CanvasRenderingContext2D, arena: Game["arena"], scale: number): void {
+  ctx.lineWidth = 1.2 / scale;
+  tracePolygon(ctx, arena.boundary);
+  ctx.strokeStyle = "rgba(95, 221, 207, 0.8)";
+  ctx.stroke();
+
+  for (const obstacle of arena.obstacles) {
+    tracePolygon(ctx, obstacle);
+    ctx.fillStyle = "rgba(95, 221, 207, 0.16)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(95, 221, 207, 0.7)";
+    ctx.stroke();
+  }
+}
+
 /** The arena's floor, outer wall, and obstacles, flat and simple; `strength` dims the walls and obstacles. */
-function drawTerrain(ctx: CanvasRenderingContext2D, game: Game, pixel: number, strength: number): void {
-  const { arena } = game;
+function drawTerrain(ctx: CanvasRenderingContext2D, arena: Game["arena"], pixel: number, strength: number): void {
   ctx.fillStyle = "#0a121d";
   ctx.fillRect(0, 0, arena.width, arena.height);
   tracePolygon(ctx, arena.boundary);

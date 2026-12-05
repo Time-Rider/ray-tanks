@@ -53,6 +53,12 @@ export interface GameConfig {
   periscope: {
     viewRadius: number;
   };
+  controls: {
+    /** The side of the arena touch screens steer with; tapping the other side fires. */
+    steeringSide: "left" | "right";
+    /** The side the leaderboard is shown on: beside the arena, and beside it in full screen. */
+    leaderboardSide: "left" | "right";
+  };
 }
 
 type ConfigGroup = keyof GameConfig;
@@ -103,9 +109,25 @@ export const configFields: readonly ConfigField[] = [
     key: "durationSeconds",
     label: "Match duration",
     min: 0,
-    max: 3600,
+    max: 600,
     unit: "sec",
     description: "Time before the match ends. Set to 0 for unlimited play."
+  },
+  {
+    group: "controls",
+    key: "steeringSide",
+    label: "Touch steering side",
+    kind: "choice",
+    options: () => [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
+    description: "Touch screens: the side of the arena you drag on to steer and drive. Tap the other side to fire."
+  },
+  {
+    group: "controls",
+    key: "leaderboardSide",
+    label: "Leaderboard side",
+    kind: "choice",
+    options: () => [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
+    description: "Where the leaderboard is shown: beside the arena, and beside it in full screen."
   },
   {
     group: "arena",
@@ -306,11 +328,11 @@ export const configFields: readonly ConfigField[] = [
   {
     group: "bots",
     key: "algorithm",
-    label: "Bot algorithm",
+    label: "Algorithm",
     kind: "choice",
     options: () => brainModules().map((module) => ({ value: module.id, label: module.name })),
     description: "How bots decide what to do. Utility AI weighs targets, shots, positions, and danger; " +
-      "Random walk and A* pursuit are the original bots."
+      "Random wanders and fires whenever it can; Pursuit chases the nearest tank along the shortest path."
   },
   {
     group: "bots",
@@ -462,7 +484,8 @@ export const configGroups = [
   "laser",
   "bots",
   "fog",
-  "periscope"
+  "periscope",
+  "controls"
 ] as const satisfies readonly ConfigGroup[];
 
 /** A problem with one setting; `field` names it as `group.key` (for example `bots.count`). */

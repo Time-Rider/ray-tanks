@@ -2,6 +2,7 @@ import type { GameConfig } from "../config.ts";
 import type { Game, Shot, Tank } from "../game.ts";
 import type { Vector } from "../geometry.ts";
 import type { Perception } from "./perception.ts";
+import { OUTSIDE } from "../render.ts";
 import { viewScale, type Rect, type View } from "./view.ts";
 
 /**
@@ -23,6 +24,17 @@ export const MAX_FOG_SAMPLES = 32_000;
 /** Fog samples are at least this many screen pixels apart; finer ones would not look any smoother. */
 const MIN_SAMPLE_PIXELS = 2;
 const FOG_COLOR = { r: 3, g: 8, b: 14 };
+
+/**
+ * The color of the arena's background under fog as opaque as `opacity`: what the fogged view shows at its edges,
+ * so the space around it (such as in full screen) can match.
+ */
+export function fogBackdrop(opacity: number): string {
+  const background = OUTSIDE.match(/[0-9a-f]{2}/gi)?.map((pair) => parseInt(pair, 16)) ?? [0, 0, 0];
+  const fog = [FOG_COLOR.r, FOG_COLOR.g, FOG_COLOR.b];
+  const mixed = background.map((channel, index) => Math.round(channel + (fog[index] - channel) * opacity));
+  return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
 
 /** A clear area: points within `reach` of its shape are clear, and the fog returns over the fade width beyond. */
 export type ClearSource =
