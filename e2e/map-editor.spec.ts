@@ -2,15 +2,18 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { validateConfig } from "../src/config.ts";
 import { defaultSpacing } from "../src/map-playability.ts";
+import { chooseFromDropdown } from "./ui-helpers.ts";
 
 const STORAGE_KEY = "ray-tansk.maps";
 const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 
 function editor(page: Page) {
   return {
-    select: page.getByLabel("Saved maps"),
+    // The saved maps' dropdown, and the map chosen in the select it stands for.
+    select: page.getByRole("button", { name: /^Saved maps/ }),
+    chosen: page.locator("#map-select option:checked"),
     name: page.getByLabel("Map name"),
-    newMap: page.getByRole("button", { name: "NEW MAP" }),
+    newMap: page.getByRole("button", { name: "NEW MAP", exact: true }),
     save: page.getByRole("button", { name: "SAVE MAP" }),
     remove: page.getByRole("button", { name: "DELETE MAP" }),
     error: page.locator("#map-error"),
@@ -89,7 +92,7 @@ test("maps are saved to local storage, listed by name, and kept after reload", a
   await expect(ui.name).toHaveValue("Zigzag");
   await createMap(page, "Canyon");
   expect(await optionLabels(page)).toEqual(["Canyon", "Zigzag"]);
-  await expect(ui.select.locator("option:checked")).toHaveText("Canyon");
+  await expect(ui.chosen).toHaveText("Canyon");
   await expect(ui.remove).toBeEnabled();
   await expect(ui.count).toHaveText("2 SAVED");
   expect(await storedNames(page)).toEqual(["Canyon", "Zigzag"]);
@@ -97,7 +100,7 @@ test("maps are saved to local storage, listed by name, and kept after reload", a
   await page.reload();
   expect(await optionLabels(page)).toEqual(["Canyon", "Zigzag"]);
   await expect(ui.name).toHaveValue("Canyon");
-  await ui.select.selectOption({ label: "Zigzag" });
+  await chooseFromDropdown(page, ui.select, "Zigzag");
   await expect(ui.name).toHaveValue("Zigzag");
 });
 
@@ -106,12 +109,12 @@ test("saving a selected map renames it instead of creating a copy", async ({ pag
   const ui = editor(page);
   await createMap(page, "Alpha");
   await createMap(page, "Bravo");
-  await ui.select.selectOption({ label: "Alpha" });
+  await chooseFromDropdown(page, ui.select, "Alpha");
   await ui.name.fill("Zulu");
   await ui.save.click();
   await expect(ui.status).toHaveText("SAVED");
   expect(await optionLabels(page)).toEqual(["Bravo", "Zulu"]);
-  await expect(ui.select.locator("option:checked")).toHaveText("Zulu");
+  await expect(ui.chosen).toHaveText("Zulu");
   expect(await storedNames(page)).toEqual(["Bravo", "Zulu"]);
 });
 
@@ -144,7 +147,7 @@ test("deleting asks for confirmation and selects a neighbouring map", async ({ p
     await createMap(page, name);
   }
 
-  await ui.select.selectOption({ label: "B" });
+  await chooseFromDropdown(page, ui.select, "B");
   page.once("dialog", (dialog) => {
     expect(dialog.message()).toBe('Delete "B"? This cannot be undone.');
     void dialog.dismiss();
@@ -178,8 +181,8 @@ test("switching maps with unsaved changes asks before discarding them", async ({
   await ui.name.fill("Two edited");
 
   page.once("dialog", (dialog) => void dialog.dismiss());
-  await ui.select.selectOption({ label: "One" });
-  await expect(ui.select.locator("option:checked")).toHaveText("Two");
+  await chooseFromDropdown(page, ui.select, "One");
+  await expect(ui.chosen).toHaveText("Two");
   await expect(ui.name).toHaveValue("Two edited");
 
   page.once("dialog", (dialog) => void dialog.dismiss());
@@ -190,7 +193,7 @@ test("switching maps with unsaved changes asks before discarding them", async ({
     expect(dialog.message()).toBe("Discard unsaved changes to this map?");
     void dialog.accept();
   });
-  await ui.select.selectOption({ label: "One" });
+  await chooseFromDropdown(page, ui.select, "One");
   await expect(ui.name).toHaveValue("One");
   await expect(ui.status).toHaveText("");
   expect(await storedNames(page)).toEqual(["One", "Two"]);
@@ -541,7 +544,7 @@ test("each map keeps its own polygons and unfinished drawings are protected", as
   await drawPolygon(page, square);
   await name.fill("One");
   await save.click();
-  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await page.getByRole("button", { name: "NEW MAP", exact: true }).click();
   await expect(ui.count).toHaveText("0 POLYGONS");
   await expect(ui.draw).toHaveAttribute("aria-pressed", "true");
   await drawPolygon(page, triangle);
@@ -558,11 +561,11 @@ test("each map keeps its own polygons and unfinished drawings are protected", as
   expect((await storedPolygons(page)).map((polygons) => polygons.length)).toEqual([1, 1]);
 
   page.once("dialog", (dialog) => void dialog.dismiss());
-  await page.getByLabel("Saved maps").selectOption({ label: "One" });
+  await chooseFromDropdown(page, editor(page).select, "One");
   await expect(ui.hint).toContainText("2 of 3 points placed");
 
   page.once("dialog", (dialog) => void dialog.accept());
-  await page.getByLabel("Saved maps").selectOption({ label: "One" });
+  await chooseFromDropdown(page, editor(page).select, "One");
   await expect(ui.hint).toHaveText("Click in the map to place the first point.");
   await expect(ui.count).toHaveText("1 POLYGON");
   await page.mouse.move(0, 0);
@@ -577,7 +580,7 @@ test("each map keeps its own polygons and unfinished drawings are protected", as
     prompted = true;
     void dialog.accept();
   });
-  await page.getByLabel("Saved maps").selectOption({ label: "Two" });
+  await chooseFromDropdown(page, editor(page).select, "Two");
   await expect(ui.count).toHaveText("1 POLYGON");
   expect(prompted).toBe(true);
   expect((await storedPolygons(page)).map((polygons) => polygons.length)).toEqual([1, 1]);
@@ -762,7 +765,7 @@ test("new maps get a random wall, which can be randomized again and is saved wit
 
   // A new map gets its own random wall.
   await page.evaluate(() => { Math.random = () => 0.999; });
-  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await page.getByRole("button", { name: "NEW MAP", exact: true }).click();
   await page.mouse.move(0, 0);
   expect(await isBeyondWall(ui.area, probe)).toBe(true);
 });
@@ -845,7 +848,7 @@ test("undo and redo step through points, polygons, deletions, and walls", async 
   await expect(redo).toBeDisabled();
   await expect(undo).toBeEnabled();
   page.once("dialog", (dialog) => void dialog.accept());
-  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await page.getByRole("button", { name: "NEW MAP", exact: true }).click();
   await expect(undo).toBeDisabled();
   await expect(redo).toBeDisabled();
 });
@@ -865,7 +868,7 @@ test("a new random wall on an untouched new map is an unsaved change", async ({ 
     prompted = true;
     void dialog.dismiss();
   });
-  await page.getByRole("button", { name: "NEW MAP" }).click();
+  await page.getByRole("button", { name: "NEW MAP", exact: true }).click();
   expect(prompted).toBe(true);
   await expect(status).toHaveText("UNSAVED CHANGES");
 });
@@ -912,7 +915,7 @@ test("the editor is disabled when the default settings cannot be loaded", async 
   await expect(playability(page).box).toBeHidden();
   await expect(page.locator("#edit-mode-title")).toHaveText("EDITING UNAVAILABLE");
 
-  for (const control of [page.getByLabel("Saved maps"), page.getByLabel("Map name"),
+  for (const control of [editor(page).select, page.getByLabel("Map name"),
     page.getByRole("button", { name: "SAVE MAP" }), tools(page).draw, tools(page).erase]) {
     await expect(control).toBeDisabled();
   }

@@ -7,6 +7,8 @@ import { Game, type Controls, type Tank } from "../src/game.ts";
 import {
   contacts, contactText, edgeArrows, PeriscopeDisplay, rectEdgePoint, sidebarLayout, type Contact
 } from "../src/game-modes/periscope.ts";
+import { ArenaLayer } from "../src/render.ts";
+import { fakeCanvas } from "./canvas-helpers.ts";
 
 const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 const idle: Controls = { forward: false, backward: false, left: false, right: false, fire: false };
@@ -140,12 +142,16 @@ test("while the player waits to respawn, the view follows the tank that destroye
     return {
       texts: recorded.calls.filter((call) => call.method === "fillText").map((call) => String(call.args[0])),
       centerX: (view.width / 2 - transform[4]) / transform[0],
-      rims: recorded.calls.filter((call) => call.method === "strokeRect").map((call) => call.strokeStyle)
+      rims: recorded.calls.filter((call) => call.method === "strokeRect").map((call) => call.strokeStyle),
+      bars: recorded.calls.filter((call) => call.method === "fillRect").map((call) => call.fillStyle)
     };
   };
   const first = draw();
   assert.ok(first.texts.includes("KILL CAM · NOVA"));
-  assert.ok(first.texts.some((text) => /^RESPAWN \d+\.\ds$/.test(text)));
+  // The player's respawn countdown is a bar in the player's color, not digits.
+  assert.ok(first.texts.includes("RESPAWN"));
+  assert.ok(!first.texts.some((text) => /^RESPAWN .*\d/.test(text)));
+  assert.ok(first.bars.includes(player.color));
   assert.ok(first.rims.includes(bot.color));
   // The view glides from where the player died to the killer, and its border takes the killer's color.
   near(first.centerX, 200);
@@ -294,4 +300,17 @@ test("in a tall arena the sidebar's contact list sits beside the minimap", () =>
   const heading = calls.find((call) => call.method === "fillText" && call.args[0] === "CONTACTS");
   assert.ok(Number(heading?.args[1]) > layout.minimap.x + layout.minimap.width);
   assert.ok(Number(heading?.args[2]) > layout.sidebar.y);
+});
+
+test("the scope copies the arena from the canvas's arena layer when it is given one", () => {
+  const { game } = makeGame();
+  const { canvas, sizes } = fakeCanvas();
+  const display = new PeriscopeDisplay(game, 160);
+  const recorded = recordingContext();
+  display.draw(recorded.context, 1000, 600, new ArenaLayer(() => canvas));
+  // The view is 600 pixels tall for 320 units: the arena is drawn at 1.875 pixels per unit, with its margin
+  // (rounding may add a pixel).
+  assert.equal(sizes.length, 1);
+  assert.ok(Math.abs(sizes[0][0] - (2250 + 96)) <= 1 && Math.abs(sizes[0][1] - (1350 + 96)) <= 1, String(sizes));
+  assert.equal(recorded.calls.filter((call) => call.method === "drawImage" && call.args[0] === canvas).length, 1);
 });

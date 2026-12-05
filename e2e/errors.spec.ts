@@ -11,6 +11,10 @@ test("a missing config reports its HTTP status and disables game controls", asyn
   await expect(page.locator("#pause-button")).toBeDisabled();
   await expect(page.locator("#new-button")).toBeDisabled();
   await expect(page.locator("#match-status")).toHaveText("ERROR");
+  // Without settings, nothing quotes a setting's value.
+  for (const label of ["#cooldown-label", "#pilot-count", "#match-timer", ".touch-cooldown"]) {
+    await expect(page.locator(label)).not.toHaveText(/\d/);
+  }
 });
 
 test("invalid JSON reports a configuration error", async ({ page }) => {

@@ -1,8 +1,8 @@
 # Ray Tansk
 
-A browser-based, single-player top-down tank game. Battle three bots in a
-procedurally generated, polygonal arena. All visuals are drawn on canvas; there
-are no image or sound assets.
+A browser-based, single-player top-down tank game. Battle computer-controlled
+bots (three by default) in a procedurally generated, polygonal arena. All game visuals are drawn on canvas;
+the only images are the app icons, and there are no sounds.
 
 ## Run
 
@@ -35,23 +35,58 @@ default Pages URL is
 - **Left/right arrows** or **A/D**: turn the tank.
 - **Space**: fire (hold to fire whenever the cooldown expires).
 - **P** or the pause button: pause/resume.
-- **Start**: begin the first match or a freshly created arena. New arenas, maps,
-  and game modes wait on a ready screen before simulation begins.
+- **F** or the full-screen button: enter/leave full screen.
+- **Touch screens**: drag on one side of the arena to steer; a stick appears
+  under your thumb. The tank turns to face where you point and drives there: a
+  small push only turns it (to aim), a bigger push drives, and pointing behind
+  the tank backs it up. Tap the other side to fire (hold to keep firing). The
+  steering side (left by default) is set in **Settings**. On touch screens the
+  strip under the arena explains these controls instead of keys; it shows the
+  keys again once a keyboard is used.
+
+The bar above the arena holds the match controls:
+
+- **Mode** buttons: **Clear Sight**, **Fog of War**, and **Periscope**. They
+  show icons; the chosen mode also shows its name where the bar has room.
+  Hover, focus, or (on touch screens) long-press a button to see a hint about
+  the mode; a long press does not switch modes. Fog of War hides tanks outside
+  each tank's vision and laser paths briefly clear the fog. Periscope follows
+  the player's tank at close range and provides a tactical map, contact
+  indicators, and a kill camera.
+- **Map** dropdown: choose **Generated arena** (a new random layout each time)
+  or one of the maps saved in the map editor. Choosing a map or a mode starts a
+  new match on it. The foot of the list shows the current arena's details and
+  a link to the map editor. It works with the keyboard too (arrow keys, Enter,
+  Esc).
+- **Timer**: in a timed match, the time left, turning amber for the last ten
+  seconds. It is hidden in unlimited matches.
+- **Pause** and **Full screen** icon buttons, with hints naming their keys.
+  Full screen shows the arena as large as the screen allows, keeping its
+  shape, with the bar above it and a narrow leaderboard beside it (under it on
+  a portrait screen). Where the browser cannot show it full screen (as on
+  iPhones), the arena fills the browser window instead. Press the button
+  again, **F**, or Esc to return. A running match keeps running, and a paused
+  one stays paused. On phones the arena and its bar stay clear of the camera
+  notch and the home indicator.
+
+**Start** on the arena begins the first match or a freshly created arena. New
+arenas, maps, and game modes wait on a ready screen before simulation begins.
+
+At the top of the page:
+
 - **New arena**: regenerate the map and reset the scores. On a custom map the
   button reads **Restart map** and replays the same layout.
-- **Map**: choose **Generated arena** (a new random layout each time) or one of
-  the maps saved in the map editor. Choosing a map starts a new match on it.
-- **Mode**: choose **Clear Sight**, **Fog of War**, or **Periscope**. Fog of War
-  hides tanks outside each tank's vision and laser paths briefly clear the fog.
-  Periscope follows the player's tank at close range and provides a tactical
-  map, contact indicators, and a kill camera.
-- **Settings**: change gameplay, arena, tank, laser, and bot options. The
-  **Gameplay** tab includes match duration and Fog of War/Periscope settings.
-  The **Bots** tab selects the Utility AI, Random walk, or A* pursuit algorithm,
-  as well as bot level, personality, and optional adaptive difficulty.
+- **Settings**: change gameplay, mode, arena, tank, laser, and bot options. The
+  **Gameplay** tab includes match duration (up to 10 minutes), the touch
+  steering side, and the leaderboard side (left or right, beside the arena and
+  in full screen); the **Modes** tab holds the Fog of War and Periscope
+  settings. The **Bots** tab selects the Utility AI, Random, or Pursuit
+  algorithm, as well as bot level, personality, and optional adaptive
+  difficulty. Choices with a few options are sliders with a stop for each.
 
-The match pauses when the arena loses focus. Press **P**, use the pause button,
-or choose **Resume** to continue.
+The arena with its frame is the play area: clicking or tapping anywhere in it
+keeps the match going. The match pauses when the focus (or a tap) leaves it.
+Press **P**, use the pause button, or choose **Resume** to continue.
 
 Each beam instantly travels until it hits another tank or reaches the wall
 after its configured number of reflections. It cannot hit its shooter, even
@@ -59,9 +94,23 @@ after a bounce. A hit awards points to the shooter; the victim respawns after
 the configured delay. Respawning tanks have a short configurable protection
 period. Bots can hit each other as well as the player.
 
+While your laser recharges, a small bar in your tank's color fills up beneath
+it; it disappears when you can fire again. Where a tank was destroyed, a bar in
+its color fills up until it respawns.
+
 The optional match timer counts down during play and pauses with the game.
 When time expires, the highest-scoring tank (or tied tanks) is announced and
-play stops. Start a new arena to play again. The default of 0 is unlimited.
+play stops. Start a new arena (or restart the map) to play again, with the
+button on the result screen, which also works in full screen, or the one at the
+top of the page. The default of 0 is unlimited.
+
+## Home Screen
+
+On an iPhone, open the game in Safari, tap Share, then **Add to Home Screen**.
+It then opens on its own, without Safari's bars, and **Full screen** fills the
+whole screen edge to edge. Android browsers offer to install it the same way.
+The icons are rendered from `public/icon.svg`; after changing it, run
+`npm run icons` to update the PNG icons.
 
 ## Map editor
 
@@ -69,7 +118,8 @@ Open **Map editor** from the game's top bar (or go to `map-editor.html`). It
 manages a library of maps stored in this browser's local storage under the
 `ray-tansk.maps` key:
 
-- **Saved maps**: choose a map to edit.
+- **Saved maps**: choose a map to edit; the list shows each map's polygon
+  count and when it was last edited.
 - **New map**: start an unsaved map; it is stored only when saved.
 - **Map name**: required, at most 60 characters, and unique (ignoring case).
 - **Save map** (or Enter in the name field): store the map's name and
@@ -134,17 +184,18 @@ defaults; no settings are stored on disk or in browser storage.
 
 | Section | Settings |
 | --- | --- |
-| `match` | `durationSeconds`, with 0 for an unlimited match |
+| `match` | `durationSeconds` (at most 600), with 0 for an unlimited match |
 | `arena` | `width`, `height`, minimum/maximum obstacle count, radius, and vertex count, placement attempts, and clearance |
 | `tank` | radius, forward/reverse speed, turn speed, respawn delay, and spawn protection |
 | `laser` | maximum reflections, shot cooldown, beam visibility duration, and points per hit |
 | `bots` | count, algorithm, level, distance/activity personality, and adaptive difficulty |
 | `fog` | vision radius, fade width, opacity, laser reveal duration/width, and bot memory |
 | `periscope` | close-up view radius |
+| `controls` | `steeringSide`: the side of the arena touch screens steer with (`left` or `right`); the other side fires. `leaderboardSide`: the side the leaderboard is shown on (`left` or `right`) |
 
 Utility AI evaluates targets, shots, positioning, and incoming danger.
-Random walk preserves the original wandering-and-firing style, while A*
-pursuit chases targets and plans direct or single-bounce shots. Bot level
+Random preserves the original wandering-and-firing style, while Pursuit
+chases targets along an A* route and plans direct or single-bounce shots. Bot level
 affects reaction time, aim, shot selection, and danger avoidance. Personality
 changes how bots fight, not their strength. Adaptive difficulty is optional
 and gradually lowers bot levels when the player is losing badly.
@@ -201,6 +252,15 @@ specific browser. Tests start a local server on port 4178 and do not retain
 artifacts. The Playwright VS Code extension also starts the server for each
 test run using the workspace settings. Local runs reuse any server already
 listening on port 4178; ensure it is this app.
+
+Tests in `e2e/mobile` run on emulated phones and tablets, each in portrait and
+landscape: `iphone-15`, `galaxy-s24`, and `ipad-pro-11` (add `-landscape` for
+the landscape projects). The other tests run on the desktop project, named
+after the browser. Devices are emulated in the selected browser (screen size,
+pixel density, and touch), so they approximate real devices rather than
+replace them. Firefox cannot emulate mobile devices, so it runs only the
+desktop tests. To run only the mobile tests:
+`npm run e2e -- --project='iphone-*' --project='galaxy-*' --project='ipad-*'`.
 
 On Debian or Ubuntu, install system libraries first with
 `npm run e2e:install -- --with-deps` (this may require administrator access).

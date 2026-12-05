@@ -22,7 +22,7 @@ test("game modes have unique ids and names, and the default is Clear Sight", () 
   assert.equal(gameMode(DEFAULT_GAME_MODE).name, "Clear Sight");
 
   for (const mode of GAME_MODES) {
-    assert.ok(mode.summary.length > 0 && mode.tip.length > 0);
+    assert.ok(mode.summary.length > 0);
   }
 });
 

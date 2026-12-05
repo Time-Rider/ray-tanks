@@ -1,4 +1,5 @@
 import type { Vector } from "../geometry.ts";
+import type { ArenaLayer } from "../render.ts";
 
 export interface Rect {
   x: number;
@@ -46,5 +47,6 @@ export interface Camera {
 
 /** Draws a game mode's whole screen onto a canvas of the given pixel size, such as a scope with instruments. */
 export interface Display {
-  draw(ctx: CanvasRenderingContext2D, pixelWidth: number, pixelHeight: number): void;
+  /** `arenaLayer`, if given, is the canvas's cached arena, for drawing scenes of the game. */
+  draw(ctx: CanvasRenderingContext2D, pixelWidth: number, pixelHeight: number, arenaLayer?: ArenaLayer): void;
 }

@@ -52,7 +52,7 @@ class RandomWalkBrain implements Brain {
 
 export const randomWalk: BrainModule = {
   id: "random-walk",
-  name: "Random walk",
+  name: "Random",
   description: "Wanders at random, sometimes turns toward an opponent, and fires whenever it can.",
   usesPersonality: false,
   create: () => new RandomWalkBrain()

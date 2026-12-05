@@ -97,14 +97,17 @@ test("the space bar renders a laser but does not fire while paused", async ({ pa
   await expect(page.locator(".score-row.is-you .score")).toHaveText("0");
 });
 
-test("moving the focus to a control pauses, and Space on the focused pause button resumes without firing", async ({ page }) => {
+test("moving the focus to a control outside the arena pauses, and Space on the focused pause button resumes without firing", async ({ page }) => {
   await prepareSoloGame(page);
+  await page.getByRole("button", { name: "Settings" }).focus();
+  await expect(page.locator("#match-status")).toHaveText("PAUSED");
+  // The pause button is on the arena's bar: focusing it keeps the match as it is.
   const pause = page.locator("#pause-button");
   await pause.focus();
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.keyboard.press("Space");
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
-  await expect(page.locator("#game")).toBeFocused();
+  await expect(page.getByRole("group", { name: "Tank combat arena" })).toBeFocused();
   await page.waitForTimeout(200);
   expect(await beamDraws(page)).toBe(0);
 });
@@ -128,7 +131,7 @@ test("the match pauses when the arena loses focus, and the overlay's Resume butt
   expect(await playerX(page)).toBe(x);
   await page.getByRole("button", { name: "RESUME", exact: true }).click();
   await expect(status).toHaveText("IN PROGRESS");
-  await expect(page.locator("#game")).toBeFocused();
+  await expect(page.getByRole("group", { name: "Tank combat arena" })).toBeFocused();
 
   // Switching to another window, and hiding the tab.
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
@@ -164,7 +167,7 @@ test("a new arena waits for Start, then Space fires instead of clicking New aren
   await page.keyboard.press("p");
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await page.getByRole("button", { name: "NEW ARENA" }).click();
-  await expect(page.locator("#arena-number")).toHaveText("ARENA 02");
+  await expect(page.locator(".arena-frame")).toHaveAttribute("data-arena", "2");
   await expect(page.locator("#match-status")).toHaveText("READY");
   await expect(page.locator("#overlay")).toBeVisible();
   await expect(page.locator("#overlay-title")).toHaveText("READY?");
@@ -185,11 +188,11 @@ test("a new arena waits for Start, then Space fires instead of clicking New aren
   await start.click();
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
   await expect(page.locator("#overlay")).toBeHidden();
-  await expect(page.locator("#game")).toBeFocused();
+  await expect(page.getByRole("group", { name: "Tank combat arena" })).toBeFocused();
   await page.keyboard.down("Space");
   await expect.poll(() => beamDraws(page)).toBeGreaterThan(0);
   await page.keyboard.up("Space");
-  await expect(page.locator("#arena-number")).toHaveText("ARENA 02");
+  await expect(page.locator(".arena-frame")).toHaveAttribute("data-arena", "2");
 });
 
 test("Start can be pressed with the keyboard, and resuming with the pause button gives Space back to the game", async ({ page }) => {
@@ -198,14 +201,14 @@ test("Start can be pressed with the keyboard, and resuming with the pause button
   await expect(page.locator("#match-status")).toHaveText("READY");
   await page.keyboard.press("Space");
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
-  await expect(page.locator("#game")).toBeFocused();
+  await expect(page.getByRole("group", { name: "Tank combat arena" })).toBeFocused();
 
   const pause = page.locator("#pause-button");
   await pause.click();
   await expect(page.locator("#match-status")).toHaveText("PAUSED");
   await pause.click();
   await expect(page.locator("#match-status")).toHaveText("IN PROGRESS");
-  await expect(page.locator("#game")).toBeFocused();
+  await expect(page.getByRole("group", { name: "Tank combat arena" })).toBeFocused();
   // Space fires (once the start protection is over) instead of clicking the pause button.
   await page.keyboard.down("Space");
   await expect.poll(() => beamDraws(page)).toBeGreaterThan(0);

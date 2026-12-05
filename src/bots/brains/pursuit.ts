@@ -112,7 +112,7 @@ class PursuitBrain implements Brain {
 
 export const pursuit: BrainModule = {
   id: "pursuit",
-  name: "A* pursuit",
+  name: "Pursuit",
   description: "Chases the nearest opponent along an A* route and fires direct or single-bounce shots.",
   usesPersonality: false,
   create: () => new PursuitBrain()

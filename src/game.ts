@@ -14,6 +14,7 @@ import { BotServices } from "./bots/services/index.ts";
 import type { BotProfile, BrainState } from "./bots/types.ts";
 import { BotAwareness } from "./game-modes/bot-awareness.ts";
 import type { Perception } from "./game-modes/perception.ts";
+import { steer, type Stick } from "./steering.ts";
 
 export interface Tank {
   id: number;
@@ -42,6 +43,8 @@ export interface Controls {
   left: boolean;
   right: boolean;
   fire: boolean;
+  /** A touch stick steering the tank; while it is held, it takes the place of the four direction keys. */
+  stick?: Stick | null;
 }
 
 /** A fired laser, reported to listeners even if its beam expires before the next frame is drawn. */
@@ -285,8 +288,9 @@ export class Game {
       }
 
       if (!agent) {
-        const turn = Number(controls.right) - Number(controls.left);
-        const drive = Number(controls.forward) - Number(controls.backward);
+        const { drive, turn } = controls.stick
+          ? steer(tank.angle, controls.stick, this.config.tank.turnSpeed, dt)
+          : { drive: Number(controls.forward) - Number(controls.backward), turn: Number(controls.right) - Number(controls.left) };
         this.move(tank, drive, turn, dt);
 
         if (controls.fire) {

@@ -11,7 +11,8 @@ export function configFromValues(base: GameConfig, values: Readonly<Record<strin
     laser: { ...base.laser },
     bots: { ...base.bots },
     fog: { ...base.fog },
-    periscope: { ...base.periscope }
+    periscope: { ...base.periscope },
+    controls: { ...base.controls }
   };
 
   for (const field of configFields) {
@@ -178,14 +179,15 @@ function createSliderControl(field: NumberField, boxes: HTMLInputElement[]): Sli
   };
 }
 
-export type SettingsTab = "gameplay" | "arena" | "tank" | "laser" | "bots";
+export type SettingsTab = "gameplay" | "modes" | "arena" | "tank" | "laser" | "bots";
 
 export const SETTINGS_TABS: readonly {
   id: SettingsTab;
   label: string;
   groups: readonly (keyof GameConfig)[];
 }[] = [
-  { id: "gameplay", label: "Gameplay", groups: ["match", "fog", "periscope"] },
+  { id: "gameplay", label: "Gameplay", groups: ["match", "controls"] },
+  { id: "modes", label: "Modes", groups: ["fog", "periscope"] },
   { id: "arena", label: "Arena", groups: ["arena"] },
   { id: "tank", label: "Tank", groups: ["tank"] },
   { id: "laser", label: "Laser", groups: ["laser"] },
@@ -462,27 +464,73 @@ export class SettingsDialog {
     return container;
   }
 
-  /** A choice among named options, shown as a drop-down list. */
+  /**
+   * A choice among a few values: a slider with a stop for each, and the chosen value's name in the box beside the
+   * title. A hidden select holds the value for the form, as the other fields' inputs do.
+   */
   private choiceField(field: Extract<ConfigField, { kind: "choice" }>): HTMLDivElement {
     const { container, hint } = this.field(field, field.description);
+    const choices = field.options();
     const select = document.createElement("select");
-    select.id = `setting-${field.group}-${field.key}`;
     select.name = `${field.group}.${field.key}`;
-    select.setAttribute("aria-describedby", hint.id);
+    select.hidden = true;
 
-    for (const choice of field.options()) {
+    for (const choice of choices) {
       const option = document.createElement("option");
       option.value = choice.value;
       option.textContent = choice.label;
       select.append(option);
     }
 
+    const header = document.createElement("div");
+    header.className = "settings-field-header";
     const title = document.createElement("label");
     title.className = "settings-field-title";
-    title.htmlFor = select.id;
     title.textContent = field.label;
-    container.append(title, select, hint);
+    const values = document.createElement("div");
+    values.className = "settings-values";
+    const shown = document.createElement("output");
+    shown.className = "settings-choice-value";
+    shown.setAttribute("aria-hidden", "true");
+    values.append(shown);
+    const slider = document.createElement("div");
+    slider.className = "settings-slider settings-slider-choice";
+    const track = document.createElement("div");
+    track.className = "settings-slider-track";
+    const thumb = document.createElement("input");
+    thumb.type = "range";
+    thumb.id = `setting-${field.group}-${field.key}`;
+    thumb.min = "0";
+    thumb.max = String(choices.length - 1);
+    thumb.step = "1";
+    thumb.setAttribute("aria-describedby", hint.id);
+    title.htmlFor = thumb.id;
+    slider.append(track, thumb);
+    const scale = document.createElement("small");
+    scale.className = "settings-scale";
+    scale.append(...choices.map((choice) => {
+      const stop = document.createElement("span");
+      stop.textContent = choice.label;
+      return stop;
+    }));
+
+    // Shows the select's value on the slider and in the box.
+    const update = () => {
+      const index = Math.max(0, choices.findIndex((choice) => choice.value === select.value));
+      thumb.value = String(index);
+      thumb.setAttribute("aria-valuetext", choices[index].label);
+      shown.textContent = choices[index].label;
+    };
+    thumb.addEventListener("input", () => {
+      select.value = choices[Number(thumb.value)].value;
+      update();
+      select.dispatchEvent(new Event("change"));
+    });
+
+    header.append(title, values);
+    container.append(header, slider, scale, hint, select);
     this.inputs.set(select.name, select);
+    this.sliders.push({ element: slider, thumbs: [thumb], update });
     return container;
   }
 

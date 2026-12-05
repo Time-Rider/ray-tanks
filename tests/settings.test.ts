@@ -522,10 +522,17 @@ test("bot settings offer the registered algorithms, an adaptive switch, and name
     defaults, (config) => applied.push(config), () => {});
   settings.show({ ...defaults, bots: { ...defaults.bots, algorithm: "pursuit", adaptive: true, level: 8 } });
   const algorithm = fixture.input("bots.algorithm");
-  const options = fixture.descendants(fixture.field("bots.algorithm")).filter((item) => item.value && item !== algorithm);
+  const parts = fixture.descendants(fixture.field("bots.algorithm"));
+  const thumb = parts.find((item) => item.type === "range");
+  const options = parts.filter((item) => item.value && item !== algorithm && item !== thumb);
   assert.deepEqual(options.map((option) => [option.value, option.textContent]),
-    [["utility", "Utility AI"], ["random-walk", "Random walk"], ["pursuit", "A* pursuit"]]);
+    [["utility", "Utility AI"], ["random-walk", "Random"], ["pursuit", "Pursuit"]]);
   assert.equal(algorithm.value, "pursuit");
+  // The choice is a slider with a stop per algorithm, with the chosen one's name in the box and its stops named.
+  assert.ok(thumb);
+  assert.deepEqual([Reflect.get(thumb, "min"), Reflect.get(thumb, "max"), thumb.value], ["0", "2", "2"]);
+  assert.equal(thumb.getAttribute("aria-valuetext"), "Pursuit");
+  assert.equal(parts.find((item) => item.className === "settings-choice-value")?.textContent, "Pursuit");
   assert.equal(fixture.input("bots.adaptive").checked, true);
   assert.equal(fixture.input("bots.level").value, "8");
   const scaleWords = (name: string) => fixture.descendants(fixture.field(name))
@@ -542,8 +549,11 @@ test("bot settings offer the registered algorithms, an adaptive switch, and name
   }
 
   assert.equal(fixture.input("bots.level").disabled, false);
-  algorithm.value = "utility";
-  algorithm.dispatchEvent(new Event("change"));
+  // Moving the slider to the first stop chooses Utility AI.
+  thumb.value = "0";
+  thumb.dispatchEvent(new Event("input"));
+  assert.equal(algorithm.value, "utility");
+  assert.equal(thumb.getAttribute("aria-valuetext"), "Utility AI");
 
   for (const name of ["bots.distance", "bots.activity"]) {
     assert.equal(fixture.field(name).classList.contains("is-irrelevant"), false, name);
@@ -574,18 +584,19 @@ test("settings are split into tabs, one per category, and the dialog reopens on 
   const fixture = dialogFixture();
   installDocument(t, fixture.document);
   const settings = new SettingsDialog(fixture.dialog as HTMLDialogElement, fixture.form, defaults, () => {}, () => {});
-  const labels = ["Gameplay", "Arena", "Tank", "Laser", "Bots"];
+  const labels = ["Gameplay", "Modes", "Arena", "Tank", "Laser", "Bots"];
   const tabs = labels.map((label) => fixture.tab(label));
   const selected = () => labels.filter((_, index) => tabs[index].getAttribute("aria-selected") === "true");
   assert.deepEqual(selected(), ["Gameplay"]);
-  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1], "one tab stop for the tab list");
+  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1, -1], "one tab stop for the tab list");
   assert.equal(fixture.panelOf("match.durationSeconds").inert, false);
-  assert.equal(fixture.panelOf("fog.visionRadius").inert, false);
-  assert.equal(fixture.panelOf("periscope.viewRadius").inert, false);
+  assert.equal(fixture.panelOf("controls.leaderboardSide"), fixture.panelOf("match.durationSeconds"));
+  assert.equal(fixture.panelOf("fog.visionRadius").inert, true);
+  assert.equal(fixture.panelOf("periscope.viewRadius"), fixture.panelOf("fog.visionRadius"));
   assert.equal(fixture.panelOf("bots.count").inert, true);
   assert.equal(fixture.panelOf("arena.obstacleMinCount"), fixture.panelOf("arena.width"));
 
-  tabs[4].dispatchEvent(new Event("click"));
+  tabs[5].dispatchEvent(new Event("click"));
   assert.deepEqual(selected(), ["Bots"]);
   assert.equal(fixture.panelOf("bots.count").inert, false);
   assert.equal(fixture.panelOf("match.durationSeconds").inert, true);

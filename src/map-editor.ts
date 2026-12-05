@@ -10,6 +10,7 @@ import {
 } from "./map-polygons.ts";
 import { distance, type Vector } from "./geometry.ts";
 import { GRID_SIZE } from "./render.ts";
+import { Dropdown } from "./dropdown.ts";
 import {
   clonePolygons, deleteMap, loadMaps, MAP_NAME_MAX_LENGTH, samePolygons, saveMap, type MapStorage, type StoredMap
 } from "./map-storage.ts";
@@ -26,6 +27,11 @@ function element<T extends HTMLElement>(selector: string): T {
 
 const form = element<HTMLFormElement>("#map-form");
 const select = element<HTMLSelectElement>("#map-select");
+/** The saved maps, as the game's styled dropdown, each with its polygon count and when it was last saved. */
+const mapList = new Dropdown(select, {
+  icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></svg>',
+  describe: (option) => option.dataset.description
+});
 const nameInput = element<HTMLInputElement>("#map-name");
 const newButton = element<HTMLButtonElement>("#new-map");
 const deleteButton = element<HTMLButtonElement>("#delete-map");
@@ -292,8 +298,20 @@ function refreshEditor(): void {
   redraw();
 }
 
+/** When a map was last saved: "today", "yesterday", or its date. */
+function savedOn(time: string): string {
+  const day = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(new Date(time))) / 86_400_000);
+  return days === 0 ? "today" : days === 1 ? "yesterday"
+    : new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
 function renderLibrary(): void {
-  const options = maps.map((map) => new Option(map.name, map.id, false, map.id === currentId));
+  const options = maps.map((map) => {
+    const option = new Option(map.name, map.id, false, map.id === currentId);
+    option.dataset.description = `${map.polygons.length} ${map.polygons.length === 1 ? "polygon" : "polygons"} · edited ${savedOn(map.updatedAt)}`;
+    return option;
+  });
 
   if (currentId === null) {
     options.unshift(new Option("New map (unsaved)", DRAFT, false, true));
@@ -301,6 +319,7 @@ function renderLibrary(): void {
 
   select.replaceChildren(...options);
   select.value = currentId ?? DRAFT;
+  mapList.refresh();
   count.textContent = `${maps.length} SAVED`;
   deleteButton.disabled = !editorEnabled || currentId === null;
 }
@@ -415,6 +434,7 @@ function disableEditor(problem: unknown, advice: string): void {
 select.addEventListener("change", () => {
   if (!confirmDiscard()) {
     select.value = currentId ?? DRAFT;
+    mapList.refresh();
     return;
   }
 

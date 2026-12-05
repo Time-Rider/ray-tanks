@@ -4,7 +4,7 @@ import type { Game, Tank } from "../game.ts";
 import type { Vector } from "../geometry.ts";
 import { KILL_SECONDS, Minimap, minimapRect, type Kill, type MinimapContact } from "./minimaps.ts";
 import { FULL_VISIBILITY } from "./perception.ts";
-import { renderScene } from "../render.ts";
+import { drawProgressBar, renderScene, timerProgress, type ArenaLayer } from "../render.ts";
 import type { Display, Rect } from "./view.ts";
 
 /**
@@ -214,7 +214,7 @@ export class PeriscopeDisplay implements Display {
     return this.tracker.killCam;
   }
 
-  draw(ctx: CanvasRenderingContext2D, pixelWidth: number, pixelHeight: number): void {
+  draw(ctx: CanvasRenderingContext2D, pixelWidth: number, pixelHeight: number, arenaLayer?: ArenaLayer): void {
     const { center, killer, list, kills } = this.tracker.frame();
     const radius = this.tracker.viewRadius;
     ctx.fillStyle = BACKGROUND;
@@ -224,7 +224,7 @@ export class PeriscopeDisplay implements Display {
     const half = viewHalfSize(radius, view.width / view.height);
     const world = { x: center.x - half.x, y: center.y - half.y, width: half.x * 2, height: half.y * 2 };
     // Everything in view is visible; the view itself is the limit.
-    renderScene(ctx, this.game, { world, screen: view }, FULL_VISIBILITY);
+    renderScene(ctx, this.game, { world, screen: view }, FULL_VISIBILITY, arenaLayer);
     drawSoftEdges(ctx, view, Math.min(view.width, view.height) * 0.16);
     this.drawFrame(ctx, view, unit, killer);
     ctx.save();
@@ -279,9 +279,12 @@ export class PeriscopeDisplay implements Display {
     ctx.fillStyle = killer.color;
     ctx.font = `700 ${Math.round(unit * 1.2)}px monospace`;
     ctx.fillText(`KILL CAM · ${killer.name}`, x, y);
-    ctx.font = `${Math.round(unit * 0.9)}px monospace`;
-    ctx.fillStyle = "#e8fffc";
-    ctx.fillText(`RESPAWN ${Math.max(0, player.respawnIn).toFixed(1)}s`, x, y + unit * 1.5);
+    // The player's respawn countdown, as a bar in the player's color.
+    ctx.font = `700 ${Math.round(unit * 0.7)}px monospace`;
+    ctx.fillStyle = player.color;
+    ctx.fillText("RESPAWN", x, y + unit * 1.4);
+    drawProgressBar(ctx, x, y + unit * 2.2, unit * 8, Math.max(2, unit * 0.35),
+      timerProgress(player.respawnIn, this.game.config.tank.respawnSeconds), player.color);
     ctx.restore();
   }
 

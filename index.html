@@ -2,8 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#090e18" />
+    <!-- Added to the Home Screen, the game opens on its own, edge to edge, under a see-through status bar. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Ray Tansk" />
     <title>Ray Tansk — Ricochet Arena</title>
   </head>
   <body>
@@ -13,70 +21,72 @@
           <span class="brand-mark"><span></span></span>
           <span>RAY <span class="brand-accent">TANSK</span><small>RICOCHET ARENA</small></span>
         </a>
-        <div class="top-status"><span class="live-dot"></span> SYSTEM ONLINE <span class="status-divider">/</span> <span id="arena-number">ARENA 01</span></div>
         <div class="top-actions">
-          <a id="map-editor-link" class="button button-quiet" href="map-editor.html" aria-label="Map editor">✎ <span>MAP EDITOR</span></a>
-          <button id="settings-button" class="button button-quiet" type="button" aria-label="Settings" disabled>⚙ <span>SETTINGS</span></button>
-          <button id="pause-button" class="button button-quiet" type="button" aria-label="Pause" data-paused="false" disabled><span class="icon icon-pause" aria-hidden="true"></span><span class="icon icon-play" aria-hidden="true"></span><span class="label">PAUSE</span></button>
+          <a id="map-editor-link" class="button button-quiet" href="map-editor.html" aria-label="Map editor">✎ <span class="label">MAP EDITOR</span></a>
+          <button id="settings-button" class="button button-quiet" type="button" aria-label="Settings" disabled>⚙ <span class="label">SETTINGS</span></button>
           <button id="new-button" class="button button-outline" type="button" disabled><span class="icon icon-restart" aria-hidden="true"></span><span class="label">NEW ARENA</span></button>
         </div>
       </header>
       <main class="layout">
+        <h1 class="visually-hidden">Ray Tansk</h1>
         <section class="game-column" aria-label="Game arena">
-          <div class="section-heading">
-            <div><div class="eyebrow"><span class="cyan-dot"></span> LIVE SIMULATION <span class="slash">//</span> FREE FOR ALL</div>
-              <h1>THE <em>RICOCHET</em> ARENA<span class="title-dot">.</span></h1>
-              <p>Every angle is an opportunity. Make your shot count.</p>
-            </div>
-            <div class="heading-side">
-              <div class="mode-picker">
-                <label class="eyebrow" for="game-mode">MODE</label>
-                <select id="game-mode" disabled></select>
+          <!-- Read out to screen readers; the overlay shows the same to everyone else. -->
+          <p class="visually-hidden" role="status">Match: <span id="match-status">IN PROGRESS</span></p>
+          <div class="arena-frame" tabindex="0" role="group" aria-label="Tank combat arena">
+            <div class="arena-top">
+              <div class="bar-start">
+                <!-- Filled with a button per mode; the chosen mode's shows its name where there is room. -->
+                <div id="mode-buttons" class="bar-group" role="group" aria-label="Mode"></div>
+                <div class="map-picker">
+                  <label class="visually-hidden" for="map-choice">Map</label>
+                  <select id="map-choice" disabled>
+                    <option value="">Generated arena</option>
+                  </select>
+                  <div class="map-footer"><span id="arena-info">GENERATING ARENA...</span><a class="map-editor-shortcut" href="map-editor.html">✎ Open map editor</a></div>
+                </div>
               </div>
-              <div class="map-picker">
-                <label class="eyebrow" for="map-choice">MAP</label>
-                <select id="map-choice" disabled>
-                  <option value="">Generated arena</option>
-                </select>
-                <p id="map-choice-error" class="map-choice-error hidden" role="alert"></p>
+              <div class="bar-end">
+                <span id="timer-box" class="bar-box timer-box hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8" /><path d="M12 10v4l2.5 2M10 2h4M12 2v4M19 6l1.5-1.5" /></svg><strong id="match-timer" aria-label="Time remaining">—</strong></span>
+                <div class="bar-group">
+                  <button id="pause-button" class="bar-button" type="button" aria-label="Pause" aria-keyshortcuts="P" data-hint="Pause (P)" data-paused="false" disabled><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg></button>
+                  <button id="fullscreen-button" class="bar-button" type="button" aria-label="Full screen" aria-keyshortcuts="F" data-hint="Full screen (F)" data-active="false"><svg class="icon-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg><svg class="icon-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg></button>
+                </div>
               </div>
-              <div class="match-status"><span class="match-icon">⌁</span><span>MATCH STATUS<strong id="match-status">IN PROGRESS</strong></span></div>
             </div>
-          </div>
-          <div class="arena-frame">
-            <div class="arena-top"><span><span class="cyan-dot"></span> COMBAT ZONE <span class="muted"> / SECTOR 01</span></span><span class="match-timer">TIME <strong id="match-timer" aria-label="Time remaining">UNLIMITED</strong></span><span class="arena-top-right">● LIVE FEED <span class="muted"> &nbsp; ◇ VECTOR ENGINE</span></span></div>
+            <p id="map-choice-error" class="map-choice-error hidden" role="alert"></p>
             <div class="canvas-wrap">
-              <canvas id="game" tabindex="0" aria-label="Top-down tank combat arena"></canvas>
+              <canvas id="game" aria-label="Top-down tank combat arena"></canvas>
+              <div class="touch-layer" aria-hidden="true"></div>
+              <!-- The narrow leaderboard beside the arena in full screen. -->
+              <div id="score-column" class="score-column" role="list" aria-label="Scores"></div>
               <div id="overlay" class="overlay hidden"><div><span id="overlay-kicker" class="overlay-kicker">SIMULATION HALTED</span><h2 id="overlay-title">PAUSED</h2><p id="overlay-message">Press Resume or P to continue.</p><button id="overlay-button" class="button button-outline overlay-start hidden" type="button"><span class="icon icon-play" aria-hidden="true"></span><span class="label">START</span></button></div></div>
               <div id="error" class="error hidden" role="alert"></div>
             </div>
-            <div class="arena-bottom"><span>▣ &nbsp; TOP-DOWN VIEW <span class="muted">//</span> <strong id="mode-label" class="mode-label">CLEAR SIGHT</strong></span><span id="arena-info">GENERATING ARENA...</span><span><span class="cyan-dot"></span> ENGINE ACTIVE</span></div>
+            <!-- How to play: keys, or on touch screens, touches. -->
+            <div class="controls-strip">
+              <div class="control-tip keys-only"><span class="key-cluster" aria-hidden="true"><kbd>W</kbd><span><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></span><span class="tip-text"><strong>MOVE &amp; STEER</strong><small>WASD or arrow keys</small></span><span class="key-cluster" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span></div>
+              <div class="control-tip keys-only"><kbd class="space-key" aria-hidden="true">SPACE</kbd><span class="tip-text"><strong>FIRE</strong><small id="cooldown-label">—</small></span></div>
+              <div class="control-tip keys-only"><kbd aria-hidden="true">P</kbd><span class="tip-text"><strong>PAUSE</strong><small>Take a breather</small></span></div>
+              <div class="control-tip touch-only"><svg class="touch-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" /><circle class="touch-icon-fill" cx="20" cy="12" r="5" /></svg><span class="tip-text"><strong>STEER</strong><small>Drag on the <span class="steering-side">left</span></small></span></div>
+              <div class="control-tip touch-only"><svg class="touch-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" stroke-dasharray="3 3" /><circle cx="16" cy="16" r="7" /><circle class="touch-icon-fill" cx="16" cy="16" r="2.5" /></svg><span class="tip-text"><strong>FIRE</strong><small>Tap the <span class="firing-side">right</span> · <span class="touch-cooldown">—</span></small></span></div>
+              <div class="control-tip touch-only"><svg class="touch-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="8" width="4" height="16" class="touch-icon-fill" /><rect x="18" y="8" width="4" height="16" class="touch-icon-fill" /></svg><span class="tip-text"><strong>PAUSE</strong><small>Button or tap outside</small></span></div>
+            </div>
           </div>
-          <div class="under-arena"><span><span class="key-icon">✦</span> TIP <span class="tip-copy">Use the walls to hit enemies around corners.</span></span><span class="muted">BUILT FOR THE PERFECT ANGLE <span class="cyan">↗</span></span></div>
         </section>
         <aside class="sidebar">
           <section class="panel score-panel">
-            <div class="panel-heading"><div><div class="eyebrow">THE COMPETITION</div><h2>LEADERBOARD</h2></div><span class="panel-symbol">▥</span></div>
+            <div class="panel-heading"><h2>LEADERBOARD</h2><span class="panel-symbol" aria-hidden="true">▥</span></div>
             <div class="table-head"><span>RANK / PILOT</span><span>SCORE</span></div>
             <div id="leaderboard" class="leaderboard"></div>
-            <div class="panel-footer"><span><span class="live-dot"></span> LIVE RANKINGS</span><span id="pilot-count">4 PILOTS</span></div>
+            <div class="panel-footer"><span id="pilot-count"></span></div>
           </section>
-          <section class="panel controls-panel">
-            <div class="panel-heading"><div><div class="eyebrow">FIELD GUIDE</div><h2>CONTROLS</h2></div><span class="panel-symbol">⌘</span></div>
-            <div class="control-row"><div class="keys"><kbd>↑</kbd><div><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div></div><div><strong>MOVE &amp; STEER</strong><small>Arrow keys or WASD</small></div></div>
-            <div class="control-row"><div class="keys"><kbd class="space-key">SPACE</kbd></div><div><strong>FIRE LASER</strong><small id="cooldown-label">3 sec cooldown</small></div></div>
-            <div class="control-row"><div class="keys"><kbd>P</kbd></div><div><strong>PAUSE GAME</strong><small>Take a breather</small></div></div>
-          </section>
-          <section class="intel-card"><div class="intel-icon">✧</div><div><div class="eyebrow">TACTICAL INTEL</div><p>Beams ricochet <strong id="bounce-label">3 times</strong> before they dissipate. Think beyond the straight line.</p></div></section>
-          <div class="sidebar-foot">RAY TANSK <span> // </span> VECTOR COMBAT SYSTEM <span>✳</span></div>
         </aside>
       </main>
-      <footer class="page-footer"><span>© RAY TANSK <span class="muted"> / </span> ALL SYSTEMS OPERATIONAL</span><span>DESIGNED FOR THE GEOMETRY OF COMBAT <span class="cyan">✳</span></span></footer>
     </div>
     <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
       <form id="settings-form" novalidate>
         <div class="settings-header">
-          <div><div class="eyebrow">SIMULATION PARAMETERS</div><h2 id="settings-title">SETTINGS</h2></div>
+          <h2 id="settings-title">SETTINGS</h2>
           <button id="settings-close" class="settings-close" type="button" aria-label="Close settings">×</button>
         </div>
         <p id="settings-description" class="settings-description">Changes apply to a new arena and reset scores. Settings last until you reload this page. Arena size and obstacle settings only affect generated arenas; custom maps keep their own layout.</p>
