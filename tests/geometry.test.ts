@@ -4,7 +4,7 @@ import {
   circleInsidePolygon, circleTouchesPolygon, distanceToSegment, edges, nearestWall, normalize,
   rayCircle, raySegment, reflect
 } from "../src/geometry.ts";
-import { traceLaser } from "../src/laser.ts";
+import { MAX_MIRROR_TURNS, traceLaser } from "../src/laser.ts";
 import { reflectionCases } from "./reflection-cases.ts";
 
 const square = [
@@ -182,12 +182,20 @@ test("zero-direction and unobstructed lasers stop safely without hits", () => {
   assert.deepEqual(traceLaser(origin, { x: 0, y: 0 }, edges(square), [], 0, 3), {
     points: [origin],
     hitId: null,
-    reflections: 0
+    reflections: 0,
+    ownerId: 0,
+    legs: [{ start: 0, ownerId: 0 }],
+    bends: [],
+    deflections: []
   });
   assert.deepEqual(traceLaser(origin, { x: 1, y: 0 }, [], [], 0, 3), {
     points: [origin],
     hitId: null,
-    reflections: 0
+    reflections: 0,
+    ownerId: 0,
+    legs: [{ start: 0, ownerId: 0 }],
+    bends: [],
+    deflections: []
   });
 });
 
@@ -405,4 +413,29 @@ test("segment intersection accepts endpoints but ignores hits at the ray origin"
   assert.deepEqual(endpoint.point, segment.a);
   assert.equal(raySegment({ x: 20, y: 10 }, { x: 1, y: 0 }, segment), null);
   assert.equal(raySegment({ x: 0, y: 31 }, { x: 1, y: 0 }, segment), null);
+});
+
+test("a mirror turns a beam like a round wall, without using a reflection, and the beam becomes the mirror's", () => {
+  const walls = edges([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 600 }, { x: 0, y: 600 }]);
+  const shooter = { id: 0, position: { x: 100, y: 300 }, radius: 20 };
+  const mirror = { id: 1, position: { x: 500, y: 300 }, radius: 20, deflect: "mirror" as const };
+  // Head-on: straight back, through where the shooter is, which it now hits.
+  const back = traceLaser(shooter.position, { x: 1, y: 0 }, walls, [shooter, mirror], 0, 0);
+  assert.equal(back.hitId, 0);
+  assert.equal(back.ownerId, 1);
+  assert.equal(back.reflections, 0);
+  assert.deepEqual(back.legs, [{ start: 0, ownerId: 0 }, { start: 1, ownerId: 1 }]);
+  assert.deepEqual(back.points.map((point) => [Math.round(point.x), Math.round(point.y)]), [[100, 300], [480, 300], [120, 300]]);
+
+  // Off-centre: turned aside by the curve, to a tank beside the mirror, which is credited to the mirror.
+  const side = { id: 2, position: { x: 500, y: 100 }, radius: 20 };
+  const glance = traceLaser({ x: 100, y: 300 - 20 * Math.SQRT1_2 }, { x: 1, y: 0 }, walls, [shooter, mirror, side], 0, 0);
+  assert.equal(glance.hitId, 2);
+  assert.equal(glance.ownerId, 1);
+
+  // Two mirrors facing each other cannot bounce a beam for ever.
+  const left = { id: 3, position: { x: 300, y: 300 }, radius: 20, deflect: "mirror" as const };
+  const endless = traceLaser({ x: 400, y: 300 }, { x: 1, y: 0 }, walls, [left, mirror], 9, 3);
+  assert.equal(endless.hitId, null);
+  assert.equal(endless.legs.length, MAX_MIRROR_TURNS + 1);
 });

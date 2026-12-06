@@ -53,6 +53,27 @@ export interface GameConfig {
   periscope: {
     viewRadius: number;
   };
+  /** Crates: hidden modifiers that appear around the arena for tanks to pick up. */
+  crates: {
+    enabled: boolean;
+    /** Seconds between one crate appearing and the next: a random wait within this range. */
+    spawnMinSeconds: number;
+    spawnMaxSeconds: number;
+    /** Most crates in the arena at once. */
+    maxCount: number;
+    /** Seconds an untouched crate stays before it disappears. */
+    lifetimeSeconds: number;
+    /** Chance, in percent, that a crate's modifier helps the tank that picks it up; otherwise it hinders. */
+    luck: number;
+    /** Shots a shot-limited modifier lasts. */
+    effectShots: number;
+    /** Seconds a time-limited modifier lasts. */
+    effectSeconds: number;
+    /** Whether a destroyed tank loses its modifier. */
+    resetOnDeath: boolean;
+    /** Ids of the kinds of crate turned off; every other kind can appear (so new kinds start on). */
+    disabled: string[];
+  };
   controls: {
     /** The side of the arena touch screens steer with; tapping the other side fires. */
     steeringSide: "left" | "right";
@@ -73,8 +94,11 @@ type FieldShape<Group extends ConfigGroup> = {
   key: keyof GameConfig[Group] & string;
   label: string;
   description: string;
-  /** The field only matters while another field (`group.key`) has one of these values. */
-  relevantWhen?: { field: string; values: () => readonly string[] };
+  /**
+   * The field only matters while another field (`group.key`) has one of these values; otherwise it is dimmed and
+   * `note` says why.
+   */
+  relevantWhen?: { field: string; values: () => readonly string[]; note: string };
 } & ({
   kind?: "number";
   min: number;
@@ -90,6 +114,11 @@ type FieldShape<Group extends ConfigGroup> = {
   options: () => readonly ChoiceOption[];
 } | {
   kind: "toggle";
+  /** Names for off and on: shows the setting as a slider with these two stops instead of a checkbox. */
+  stops?: readonly [off: string, on: string];
+} | {
+  /** A list of crate ids, turned on and off one by one in a view of their own. */
+  kind: "crateList";
 });
 
 export type ConfigField = { [Group in ConfigGroup]: FieldShape<Group> }[ConfigGroup];
@@ -102,6 +131,10 @@ export function isNumberField(field: ConfigField): field is NumberField {
 
 /** Algorithms that use the Distance and Activity settings. */
 const personalityAlgorithms = () => brainModules().filter((module) => module.usesPersonality).map((module) => module.id);
+const personalityRule = { field: "bots.algorithm", values: personalityAlgorithms, note: "Not used by the selected algorithm." };
+/** Crate settings other than the switch only matter while crates are on. */
+const cratesRule = { field: "crates.enabled", values: () => ["true"], note: "Crates are off." };
+const OFF_ON = ["Off", "On"] as const;
 
 export const configFields: readonly ConfigField[] = [
   {
@@ -282,7 +315,7 @@ export const configFields: readonly ConfigField[] = [
     group: "laser",
     key: "maxBounces",
     label: "Laser reflections",
-    min: 0,
+    min: 1,
     max: 20,
     integer: true,
     description: "Wall reflections before the next wall absorbs the beam."
@@ -352,7 +385,7 @@ export const configFields: readonly ConfigField[] = [
     max: 100,
     integer: true,
     scale: ["Close", "Far"],
-    relevantWhen: { field: "bots.algorithm", values: personalityAlgorithms },
+    relevantWhen: personalityRule,
     description: "Personality: the range bots like to fight at. Changes style, not strength."
   },
   {
@@ -363,7 +396,7 @@ export const configFields: readonly ConfigField[] = [
     max: 100,
     integer: true,
     scale: ["Holds", "Moves"],
-    relevantWhen: { field: "bots.algorithm", values: personalityAlgorithms },
+    relevantWhen: personalityRule,
     description: "Personality: whether bots pick a spot and wait, or keep moving. Changes style, not strength."
   },
   {
@@ -371,6 +404,7 @@ export const configFields: readonly ConfigField[] = [
     key: "adaptive",
     label: "Adaptive difficulty",
     kind: "toggle",
+    stops: OFF_ON,
     description: "Bots lower their level while you are losing badly and return to the chosen level as you recover."
   },
   {
@@ -437,6 +471,103 @@ export const configFields: readonly ConfigField[] = [
     max: 2000,
     unit: "units",
     description: "Periscope: how far you see from your tank to the rim of the scope, and how far each bot sees."
+  },
+  {
+    group: "crates",
+    key: "enabled",
+    label: "Crates",
+    kind: "toggle",
+    stops: OFF_ON,
+    description: "Crates hiding a good or bad modifier appear for any tank to pick up."
+  },
+  {
+    group: "crates",
+    key: "spawnMinSeconds",
+    label: "Minimum spawn interval",
+    min: 1,
+    max: 120,
+    unit: "sec",
+    relevantWhen: cratesRule,
+    description: "Shortest wait before the next crate appears."
+  },
+  {
+    group: "crates",
+    key: "spawnMaxSeconds",
+    label: "Maximum spawn interval",
+    min: 1,
+    max: 120,
+    unit: "sec",
+    relevantWhen: cratesRule,
+    description: "Longest wait before the next crate appears."
+  },
+  {
+    group: "crates",
+    key: "maxCount",
+    label: "Max on map",
+    min: 1,
+    max: 10,
+    integer: true,
+    relevantWhen: cratesRule,
+    description: "Most crates in the arena at once."
+  },
+  {
+    group: "crates",
+    key: "lifetimeSeconds",
+    label: "Crate lifetime",
+    min: 3,
+    max: 120,
+    unit: "sec",
+    relevantWhen: cratesRule,
+    description: "How long a crate nobody picks up stays before it vanishes."
+  },
+  {
+    group: "crates",
+    key: "luck",
+    label: "Luck",
+    min: 0,
+    max: 100,
+    integer: true,
+    step: 5,
+    scale: ["Cursed", "Blessed"],
+    relevantWhen: cratesRule,
+    description: "Percent of crates that help; the rest hinder. 50 is an even mix."
+  },
+  {
+    group: "crates",
+    key: "effectShots",
+    label: "Lasting shots",
+    min: 1,
+    max: 20,
+    integer: true,
+    relevantWhen: cratesRule,
+    description: "Shots a shot-based modifier lasts. Shown under the tank as ×3."
+  },
+  {
+    group: "crates",
+    key: "effectSeconds",
+    label: "Lasting time",
+    min: 1,
+    max: 60,
+    unit: "sec",
+    relevantWhen: cratesRule,
+    description: "Seconds a timed modifier lasts. Shown under the tank as 3s."
+  },
+  {
+    group: "crates",
+    key: "resetOnDeath",
+    label: "Reset on death",
+    kind: "toggle",
+    stops: OFF_ON,
+    relevantWhen: cratesRule,
+    description: "On: a destroyed tank loses its modifier. Off: it keeps it."
+  },
+  {
+    group: "crates",
+    key: "disabled",
+    label: "Crate types",
+    kind: "crateList",
+    relevantWhen: cratesRule,
+    description: "Turn each kind of crate on or off."
   }
 ];
 
@@ -474,6 +605,13 @@ export const configRanges: readonly ConfigRange[] = [
     maxKey: "obstacleMaxVertices",
     label: "Obstacle vertices",
     description: "Each generated obstacle gets a random number of corners in this range."
+  },
+  {
+    group: "crates",
+    minKey: "spawnMinSeconds",
+    maxKey: "spawnMaxSeconds",
+    label: "Spawn interval",
+    description: "Wait before the next crate appears: a random time in this range."
   }
 ];
 
@@ -485,6 +623,7 @@ export const configGroups = [
   "bots",
   "fog",
   "periscope",
+  "crates",
   "controls"
 ] as const satisfies readonly ConfigGroup[];
 
@@ -527,6 +666,11 @@ export function validateConfig(value: unknown): GameConfig {
     } else if (field.kind === "toggle") {
       if (typeof value !== "boolean") {
         throw new ConfigFieldError(name, `${name} must be true or false.`);
+      }
+    } else if (field.kind === "crateList") {
+      // Ids of crates no longer in the game are allowed: they turn nothing off.
+      if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) {
+        throw new ConfigFieldError(name, `${name} must be a list of crate ids.`);
       }
     } else if (typeof value !== "number" || !Number.isFinite(value) || value < field.min ||
       value > field.max || (field.integer && !Number.isInteger(value))) {

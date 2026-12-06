@@ -1,7 +1,8 @@
 import {
-  ConfigFieldError, configFields, configRanges, isNumberField, validateConfig, type ConfigField, type GameConfig,
-  type NumberField
+  ConfigFieldError, configFields, configRanges, isNumberField, validateConfig, type ChoiceOption, type ConfigField,
+  type GameConfig, type NumberField
 } from "./config.ts";
+import { crateCount, createCrateList } from "./crates/settings-list.ts";
 
 export function configFromValues(base: GameConfig, values: Readonly<Record<string, string>>): GameConfig {
   const updated: GameConfig = {
@@ -12,6 +13,7 @@ export function configFromValues(base: GameConfig, values: Readonly<Record<strin
     bots: { ...base.bots },
     fog: { ...base.fog },
     periscope: { ...base.periscope },
+    crates: { ...base.crates },
     controls: { ...base.controls }
   };
 
@@ -19,11 +21,17 @@ export function configFromValues(base: GameConfig, values: Readonly<Record<strin
     const name = `${field.group}.${field.key}`;
     const raw = values[name];
 
+    const section: Record<string, unknown> = updated[field.group];
+
+    if (field.kind === "crateList" && typeof raw === "string") {
+      // Comma-separated ids; none is an empty list.
+      section[field.key] = raw.split(",").map((id) => id.trim()).filter(Boolean);
+      continue;
+    }
+
     if (typeof raw !== "string" || raw.trim() === "") {
       throw new ConfigFieldError(name, `${field.label} is required.`);
     }
-
-    const section: Record<string, unknown> = updated[field.group];
 
     if (field.kind === "choice") {
       section[field.key] = raw;
@@ -68,6 +76,11 @@ function writeControl(control: HTMLInputElement | HTMLSelectElement, value: unkn
   } else {
     control.value = String(value);
   }
+}
+
+/** A switch shown as a two-stop slider: its off and on values, as the form reads them, with their names. */
+function switchChoices([off, on]: readonly [string, string]): ChoiceOption[] {
+  return [{ value: "false", label: off }, { value: "true", label: on }];
 }
 
 interface SliderControl {
@@ -179,7 +192,7 @@ function createSliderControl(field: NumberField, boxes: HTMLInputElement[]): Sli
   };
 }
 
-export type SettingsTab = "gameplay" | "modes" | "arena" | "tank" | "laser" | "bots";
+export type SettingsTab = "gameplay" | "modes" | "arena" | "tank" | "laser" | "crates" | "bots";
 
 export const SETTINGS_TABS: readonly {
   id: SettingsTab;
@@ -191,12 +204,20 @@ export const SETTINGS_TABS: readonly {
   { id: "arena", label: "Arena", groups: ["arena"] },
   { id: "tank", label: "Tank", groups: ["tank"] },
   { id: "laser", label: "Laser", groups: ["laser"] },
+  { id: "crates", label: "Crates", groups: ["crates"] },
   { id: "bots", label: "Bots", groups: ["bots"] }
 ];
 
 export class SettingsDialog {
   private readonly inputs = new Map<string, HTMLInputElement | HTMLSelectElement>();
   private readonly sliders: SliderControl[] = [];
+  /**
+   * Each setting's other controls, by setting name: slider thumbs (both settings of a pair share theirs) and
+   * buttons. They are disabled with the setting.
+   */
+  private readonly thumbs = new Map<string, (HTMLInputElement | HTMLButtonElement)[]>();
+  /** Closes views opened from a tab (such as the crate list), so the tab shows its settings again. */
+  private readonly closeViews: (() => void)[] = [];
   /** Fields that only matter for some values of another field, refreshed when it changes. */
   private readonly dependents: (() => void)[] = [];
   private readonly tabs = new Map<SettingsTab, { tab: HTMLButtonElement; panel: HTMLElement }>();
@@ -262,12 +283,13 @@ export class SettingsDialog {
           continue; // Shown with its minimum.
         }
 
-        const container = field.kind === "choice" ? this.choiceField(field)
-          : field.kind === "toggle" ? this.toggleField(field)
-            : this.numberField(field, range ? [fieldFor(field.group, range.minKey), fieldFor(field.group, range.maxKey)] : [field],
-              range ? { label: range.label, description: range.description } : null);
+        const members = range ? [fieldFor(field.group, range.minKey), fieldFor(field.group, range.maxKey)] : [field];
+        const container = field.kind === "choice" ? this.choiceField(field, field.options())
+          : field.kind === "toggle" ? field.stops ? this.choiceField(field, switchChoices(field.stops)) : this.toggleField(field)
+            : field.kind === "crateList" ? this.crateListField(field, panel)
+              : this.numberField(field, members as NumberField[], range ? { label: range.label, description: range.description } : null);
         grid.append(container);
-        this.watchRelevance(field, container);
+        this.watchRelevance(field, container, members.map((member) => `${member.group}.${member.key}`));
       }
 
       panel.append(grid);
@@ -360,6 +382,7 @@ export class SettingsDialog {
   }
 
   show(current: GameConfig): void {
+    this.closeOpenViews();
     this.populate(current);
     this.clearError();
     this.dialog.showModal();
@@ -441,6 +464,7 @@ export class SettingsDialog {
     const slider = createSliderControl(field, boxes);
 
     for (const box of boxes) {
+      this.thumbs.set(box.name, slider.thumbs);
       box.addEventListener("input", slider.update);
     }
 
@@ -465,12 +489,11 @@ export class SettingsDialog {
   }
 
   /**
-   * A choice among a few values: a slider with a stop for each, and the chosen value's name in the box beside the
-   * title. A hidden select holds the value for the form, as the other fields' inputs do.
+   * A choice among a few values (or a switch's off and on): a slider with a stop for each, and the chosen value's
+   * name in the box beside the title. A hidden select holds the value for the form, as the other fields' inputs do.
    */
-  private choiceField(field: Extract<ConfigField, { kind: "choice" }>): HTMLDivElement {
+  private choiceField(field: ConfigField, choices: readonly ChoiceOption[]): HTMLDivElement {
     const { container, hint } = this.field(field, field.description);
-    const choices = field.options();
     const select = document.createElement("select");
     select.name = `${field.group}.${field.key}`;
     select.hidden = true;
@@ -530,8 +553,98 @@ export class SettingsDialog {
     header.append(title, values);
     container.append(header, slider, scale, hint, select);
     this.inputs.set(select.name, select);
+    this.thumbs.set(select.name, [thumb]);
     this.sliders.push({ element: slider, thumbs: [thumb], update });
     return container;
+  }
+
+  /**
+   * The kinds of crate that can appear: a count and a button that opens a view of every kind, each with its
+   * switch, in place of the tab's settings. A hidden input holds the ids turned off, comma-separated.
+   */
+  private crateListField(field: ConfigField, panel: HTMLElement): HTMLDivElement {
+    const { container, hint } = this.field(field, field.description);
+    const name = `${field.group}.${field.key}`;
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.id = `setting-${field.group}-${field.key}`;
+    const header = document.createElement("div");
+    header.className = "settings-field-header";
+    const title = document.createElement("span");
+    title.className = "settings-field-title";
+    title.textContent = field.label;
+    const count = document.createElement("output");
+    count.className = "settings-choice-value";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "button button-quiet settings-open-view";
+    open.textContent = "CHOOSE CRATES ›";
+    open.setAttribute("aria-describedby", hint.id);
+
+    // The view: a Back button and the list, over the tab's settings.
+    const view = document.createElement("div");
+    view.className = "settings-subview";
+    view.id = `settings-view-${field.group}-${field.key}`;
+    view.hidden = true;
+    view.setAttribute("role", "group");
+    view.setAttribute("aria-label", field.label);
+    const bar = document.createElement("div");
+    bar.className = "settings-subview-bar";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "button button-quiet";
+    back.textContent = "‹ BACK";
+    const heading = document.createElement("strong");
+    heading.className = "settings-subview-title";
+    heading.textContent = field.label;
+    const viewCount = document.createElement("output");
+    viewCount.className = "settings-choice-value";
+    const showCount = () => {
+      count.textContent = crateCount(input.value);
+      viewCount.textContent = count.textContent;
+    };
+    const list = createCrateList(input, showCount);
+    bar.append(back, heading, viewCount);
+    view.append(bar, list.element);
+    panel.append(view);
+    open.setAttribute("aria-controls", view.id);
+
+    const close = (refocus: boolean) => {
+      if (view.hidden) {
+        return;
+      }
+
+      view.hidden = true;
+      panel.classList.remove("has-view");
+
+      if (refocus) {
+        open.focus();
+      }
+    };
+    open.addEventListener("click", () => {
+      view.hidden = false;
+      panel.classList.add("has-view");
+      (list.first ?? back).focus();
+    });
+    back.addEventListener("click", () => close(true));
+    this.closeViews.push(() => close(false));
+
+    header.append(title, count);
+    container.append(header, open, hint, input);
+    this.inputs.set(name, input);
+    this.thumbs.set(name, [open]);
+    this.sliders.push({ element: container, thumbs: [], update: () => {
+      list.sync();
+      showCount();
+    } });
+    return container;
+  }
+
+  private closeOpenViews(): void {
+    for (const close of this.closeViews) {
+      close();
+    }
   }
 
   /** An on/off setting, shown as a checkbox. */
@@ -551,8 +664,11 @@ export class SettingsDialog {
     return container;
   }
 
-  /** Dims and disables a field while the field it depends on has a value it does not use. */
-  private watchRelevance(field: ConfigField, container: HTMLElement): void {
+  /**
+   * Dims and disables a field (every setting it edits, `names`) while the field it depends on has a value it does
+   * not use.
+   */
+  private watchRelevance(field: ConfigField, container: HTMLElement, names: readonly string[]): void {
     const rule = field.relevantWhen;
 
     if (!rule) {
@@ -561,19 +677,19 @@ export class SettingsDialog {
 
     const note = document.createElement("small");
     note.className = "settings-note";
-    note.textContent = "Not used by the selected algorithm.";
+    note.textContent = rule.note;
     container.append(note);
-    const controls = [...this.inputs.entries()]
-      .filter(([name]) => name === `${field.group}.${field.key}`)
-      .map(([, control]) => control);
-    const slider = this.sliders.at(-1);
+    const controls = [...new Set(names.flatMap((name) => {
+      const input = this.inputs.get(name);
+      return [...(input ? [input] : []), ...this.thumbs.get(name) ?? []];
+    }))];
     this.dependents.push(() => {
       const source = this.inputs.get(rule.field);
       const relevant = !source || rule.values().includes(readControl(source));
       container.classList.toggle("is-irrelevant", !relevant);
       note.hidden = relevant;
 
-      for (const control of [...controls, ...(field.kind === undefined || field.kind === "number" ? slider?.thumbs ?? [] : [])]) {
+      for (const control of controls) {
         control.disabled = !relevant;
       }
     });
@@ -591,6 +707,10 @@ export class SettingsDialog {
   }
 
   selectTab(group: SettingsTab): void {
+    if (group !== this.activeTab) {
+      this.closeOpenViews();
+    }
+
     this.activeTab = group;
 
     for (const [name, { tab, panel }] of this.tabs) {

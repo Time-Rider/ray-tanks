@@ -1,4 +1,8 @@
 :root {
+  /* Crates' modifiers: green for good ones, red for bad ones, unlike any tank's or the interface's colors.
+     Also in src/crates/colors.ts, for the canvas. */
+  --crate-good: #b0f03c;
+  --crate-bad: #ff3d3d;
   color: #e6f0ef;
   background: #090e17;
   font-family: "Arial", sans-serif;
@@ -206,7 +210,7 @@ h1 em {
 }
 .bar-start {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -312,6 +316,65 @@ h1 em {
   color: #ffba61;
   border-color: #ffba61;
 }
+/* The player's modifier: a green box (red for a bad one) in the middle of the space between the bar's two ends. It never wraps to
+   a row of its own (which would move the arena); a long name is cut short instead. */
+.modifier-slot {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+}
+.modifier-box {
+  max-width: 100%;
+  min-width: 0;
+  color: var(--crate-good);
+  background: #b0f03c14;
+  border-color: var(--crate-good);
+  box-shadow: 0 0 14px #b0f03c40;
+  font: 700 11px "DM Mono", monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.modifier-symbol, .modifier-left {
+  flex: none;
+}
+.modifier-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modifier-left {
+  color: #e2fbb8;
+}
+.modifier-box.is-bad {
+  color: var(--crate-bad);
+  background: #ff3d3d17;
+  border-color: var(--crate-bad);
+  box-shadow: 0 0 14px #ff3d3d40;
+}
+.modifier-box.is-bad .modifier-left {
+  color: #ffc4c4;
+}
+/* A new modifier flashes as it arrives. */
+.modifier-box.is-new {
+  animation: modifier-arrives .7s ease-out;
+}
+.modifier-box.is-bad.is-new {
+  animation-name: bad-modifier-arrives;
+}
+@keyframes bad-modifier-arrives {
+  from {
+    background: #ff3d3d70;
+    box-shadow: 0 0 28px #ff3d3d;
+  }
+}
+@keyframes modifier-arrives {
+  from {
+    background: #b0f03c60;
+    box-shadow: 0 0 28px #b0f03c;
+  }
+}
 .map-picker {
   flex: 0 1 auto;
   min-width: 0;
@@ -350,6 +413,18 @@ h1 em {
   .map-picker {
     flex: 1 1 100%;
     order: 3;
+  }
+  .modifier-box {
+    gap: 5px;
+    padding: 0 7px;
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+}
+/* The narrowest phones: the modifier's name keeps the room; what is left of it shows under the tank anyway. */
+@container frame (max-width: 340px) {
+  .modifier-left {
+    display: none;
   }
 }
 /* Full screen: the arena's frame fills the screen (or, where the browser cannot, the window), and the arena is
@@ -500,8 +575,17 @@ canvas {
   letter-spacing: .04em;
 }
 .panel-symbol {
+  display: inline-flex;
   color: #6be4d0;
-  font-size: 20px;
+}
+.panel-symbol svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .table-head {
   display: flex;
@@ -733,11 +817,12 @@ kbd {
   line-height: 1.6;
   margin: 10px 0 20px;
 }
+/* The tabs never scroll: they are made to fit, and only wrap to a second row on the narrowest screens. */
 .settings-tabs {
   display: flex;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 0 2px;
   border-bottom: 1px solid #2a4145;
-  overflow-x: auto;
 }
 .settings-tab {
   padding: 9px 14px;
@@ -980,6 +1065,200 @@ kbd {
 .settings-field .settings-hint {
   color: #a4b8b8;
   font: 11px/1.45 Arial, sans-serif;
+}
+/* A view opened from a tab (the crate list) covers the tab's settings, which keep their space, so the dialog
+   keeps its size; a long view scrolls. */
+.settings-panel {
+  position: relative;
+}
+.settings-panel.has-view > .settings-grid {
+  visibility: hidden;
+}
+/* The view reaches into the panels' right padding, where its thin scroll bar runs beside (not over) the list. */
+.settings-subview {
+  position: absolute;
+  inset: 0 -10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 10px;
+  overflow-y: auto;
+}
+.settings-subview::-webkit-scrollbar {
+  width: 4px;
+}
+.settings-subview::-webkit-scrollbar-track {
+  background: transparent;
+}
+.settings-subview::-webkit-scrollbar-thumb {
+  background: #3a5055;
+  border-radius: 2px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .settings-subview {
+    scrollbar-width: thin;
+    scrollbar-color: #3a5055 transparent;
+  }
+}
+.settings-subview[hidden] {
+  display: none;
+}
+/* The Back button stays in reach while the list scrolls under it. */
+.settings-subview-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 6px;
+  background: #0c151d;
+}
+.settings-subview-bar .button, .settings-open-view {
+  padding: 6px 10px;
+  font: 500 10px "DM Mono", monospace;
+  letter-spacing: .08em;
+}
+.settings-open-view {
+  align-self: flex-start;
+}
+.settings-subview-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e5f5f0;
+  font: 700 16px "Barlow Condensed", sans-serif;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+/* Good crates on the left, bad ones on the right (one above the other on small screens). Both groups share one
+   grid: a heading row, then a row per crate, every crate row as tall as the tallest, so they line up across the
+   groups. The groups and their lists take their rows from it (subgrid). The row counts come from the script. */
+.crate-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: [good-start bad-start] auto repeat(var(--crate-rows, 1), 1fr) [good-end bad-end];
+  column-gap: 24px;
+}
+.crate-group {
+  display: grid;
+  grid-row: good-start / good-end;
+  grid-column: 1;
+  grid-template-rows: subgrid;
+}
+.crate-group.is-bad {
+  grid-row: bad-start / bad-end;
+  grid-column: 2;
+}
+.crate-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid;
+}
+.crate-group.is-good .crate-group-header {
+  color: var(--crate-good);
+  border-color: #b0f03c66;
+}
+.crate-group.is-bad .crate-group-header {
+  color: var(--crate-bad);
+  border-color: #ff3d3d66;
+}
+.crate-group-title {
+  margin: 0;
+  font: 500 10px "DM Mono", monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.crate-group-count {
+  font: 9px "DM Mono", monospace;
+  letter-spacing: .06em;
+  opacity: .8;
+}
+.crate-list {
+  display: grid;
+  grid-row: 2 / -1;
+  grid-template-rows: subgrid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crate-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #22353a;
+}
+/* The crate's symbol in a box shaped like the crates in the arena, green for good ones and red for bad ones. */
+.crate-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--crate-good);
+  background: #1b2612;
+  border: 2px solid var(--crate-good);
+  border-radius: 6px;
+  box-shadow: 0 0 10px #b0f03c45;
+  font: 700 17px "DM Mono", monospace;
+}
+.crate-group.is-bad .crate-icon {
+  color: var(--crate-bad);
+  background: #2a1414;
+  border-color: var(--crate-bad);
+  box-shadow: 0 0 10px #ff3d3d45;
+}
+.crate-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.crate-name {
+  color: #e5f5f0;
+  font: 700 13px Arial, sans-serif;
+  cursor: pointer;
+}
+.settings-field .crate-tags, .crate-tags {
+  font: 9px "DM Mono", monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.crate-tags.is-good {
+  color: var(--crate-good);
+}
+.crate-tags.is-bad {
+  color: var(--crate-bad);
+}
+.crate-description {
+  color: #a4b8b8;
+  font: 11px/1.45 Arial, sans-serif;
+}
+/* An on/off switch: a small two-position slider, the knob on the right when on. */
+.crate-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 7px 0 0;
+  border: 1px solid #3a5055;
+  border-radius: 10px;
+  background: radial-gradient(circle at 9px 50%, #93a6a6 5px, transparent 6px), #0c151d;
+  cursor: pointer;
+}
+.crate-switch:checked {
+  border-color: #6df4dc;
+  background: radial-gradient(circle at calc(100% - 9px) 50%, #6df4dc 5px, transparent 6px), #12302d;
+}
+.crate-switch:focus-visible {
+  outline: 1px solid #6df4dc;
+  outline-offset: 2px;
 }
 .settings-error {
   margin-top: 16px;
@@ -1300,16 +1579,34 @@ kbd {
   .settings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .crate-groups {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: [good-start] auto repeat(var(--good-rows, 1), 1fr) [good-end bad-start] auto
+      repeat(var(--bad-rows, 1), 1fr) [bad-end];
+  }
+  .crate-group.is-bad {
+    grid-column: 1;
+  }
+  .crate-group.is-bad .crate-group-header {
+    margin-top: 16px;
+  }
   /* One column makes panels long, so on small screens each tab takes only its own height. */
   .settings-panel:not(.is-active) {
     display: none;
   }
-  /* Tighter, so all six tabs fit a phone's width (narrower phones scroll the tab list). */
+  /* Tighter, so all seven tabs fit a phone's width. */
   .settings-tab {
-    padding: 9px 7px;
-    letter-spacing: .06em;
+    padding: 9px 4px;
+    letter-spacing: 0;
   }
   .settings-spacer {
     display: none;
+  }
+}
+/* Narrow phones: smaller tab names, so the tabs still fit on one row. */
+@media (max-width: 380px) {
+  .settings-tab {
+    padding: 9px 3px;
+    font-size: 9px;
   }
 }

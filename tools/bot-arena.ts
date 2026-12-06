@@ -66,7 +66,8 @@ interface MatchResult {
 }
 
 function runMatch(profiles: BotProfile[], seed: number, seconds: number, config: GameConfig = defaults): MatchResult {
-  const settings = validateConfig({ ...config, bots: { ...config.bots, count: profiles.length } });
+  // Adaptive difficulty would change the levels being measured.
+  const settings = validateConfig({ ...config, bots: { ...config.bots, count: profiles.length, adaptive: false } });
   const game = new Game(settings, seeded(seed), undefined, { botProfiles: profiles });
   const count = profiles.length;
   const result: MatchResult = {

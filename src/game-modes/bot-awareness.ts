@@ -43,6 +43,13 @@ export class BotAwareness {
   observe(tanks: readonly Tank[], now: number): boolean {
     let noticed = false;
 
+    // Tanks no longer there at all (a phantom that vanished) are forgotten.
+    for (const id of this.sightings.keys()) {
+      if (!tanks.some((tank) => tank.id === id)) {
+        this.sightings.delete(id);
+      }
+    }
+
     for (const tank of tanks) {
       if (tank === this.bot) {
         continue;
@@ -52,7 +59,7 @@ export class BotAwareness {
 
       if (!tank.alive) {
         this.sightings.delete(tank.id);
-      } else if (this.perception.tankVisibility(tank) >= NOTICE_VISIBILITY) {
+      } else if (this.perception.tankVisibility(tank) * tank.seen >= NOTICE_VISIBILITY) {
         noticed ||= !known;
         this.sightings.set(tank.id, { id: tank.id, position: { ...tank.position }, seenAt: now, visible: true });
       } else if (known) {

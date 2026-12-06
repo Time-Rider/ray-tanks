@@ -177,7 +177,7 @@ export class Minimap {
     if (this.sweptTo !== null && now !== this.sweptAt) {
       const full = now - this.sweptAt >= RADAR_PERIOD;
 
-      for (const tank of game.tanks) {
+      for (const tank of game.tanksSeenBy(0)) {
         const bearing = Math.atan2(tank.position.y - center.y, tank.position.x - center.x);
         const inRange = Math.hypot(tank.position.x - center.x, tank.position.y - center.y) <= range;
 
@@ -244,7 +244,7 @@ export class Minimap {
 
     for (const [id, blip] of this.blips) {
       const fade = 1 - (now - blip.time) / RADAR_PERIOD;
-      const tank = game.tanks.find((item) => item.id === id);
+      const tank = game.tanksSeenBy(0).find((item) => item.id === id);
 
       if (fade <= 0 || !tank) {
         this.blips.delete(id);

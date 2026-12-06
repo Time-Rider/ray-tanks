@@ -32,9 +32,12 @@ export interface TankState {
   angle: number;
   alive: boolean;
   protection: number;
+  /** How visible the tank is to others, 0 to 1 (a cloaked tank can be invisible); fully by default. */
+  seen?: number;
 }
 
-function nearPath(position: Vector, points: readonly Vector[], radius: number): boolean {
+/** Whether `position` is within `radius` of the path through `points`. */
+export function nearPath(position: Vector, points: readonly Vector[], radius: number): boolean {
   if (points.length === 1) {
     return distance(position, points[0]) <= radius;
   }
@@ -52,7 +55,8 @@ function nearPath(position: Vector, points: readonly Vector[], radius: number): 
 export function canSee(
   rules: VisionRules, observer: Vector, tank: TankState, shots: readonly ShotEvent[], time: number
 ): boolean {
-  if (!tank.alive) {
+  // A cloaked tank that has not given itself away cannot be seen, whatever the rules.
+  if (!tank.alive || (tank.seen ?? 1) <= 0) {
     return false;
   }
 

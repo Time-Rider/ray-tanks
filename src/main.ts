@@ -15,6 +15,7 @@ import { loadMaps, MAP_STORAGE_KEY, type StoredMap } from "./map-storage.ts";
 import { DEFAULT_GAME_MODE, GAME_MODES, gameMode, type GameMode, type GameModeId } from "./game-modes/modes.ts";
 import type { Perception } from "./game-modes/perception.ts";
 import type { Display } from "./game-modes/view.ts";
+import { ModifierDisplay } from "./crates/modifier-display.ts";
 
 function element<T extends HTMLElement>(selector: string): T {
   const result = document.querySelector<T>(selector);
@@ -52,6 +53,7 @@ const matchTimer = element<HTMLElement>("#match-timer");
 const timerBox = element<HTMLElement>("#timer-box");
 const fullscreenButton = element<HTMLButtonElement>("#fullscreen-button");
 const scoreList = element<HTMLDivElement>("#score-column");
+const modifierDisplay = new ModifierDisplay(element("#modifier-box"), element("#modifier-status"));
 /**
  * The play area: the arena with its frame. It is the game, wherever in it the player clicks or taps; the game
  * pauses when the focus leaves it.
@@ -382,6 +384,7 @@ function frame(time: number): void {
 
     lastTime = time;
     updateTimer();
+    modifierDisplay.update(game.tanks[0]?.modifier ?? null);
 
     const showing = [game, perception, display, game.time, canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio];
 
