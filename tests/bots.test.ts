@@ -219,7 +219,7 @@ test("smoothed routes skip grid waypoints but stay clear of obstacles", () => {
 });
 
 test("each bot can have its own algorithm and level", () => {
-  const game = new Game({ ...config, bots: { ...config.bots, count: 3 } }, seeded(3), box(900, 600), {
+  const game = new Game({ ...config, bots: { ...config.bots, count: 3, adaptive: false } }, seeded(3), box(900, 600), {
     botProfiles: [{ algorithm: "pursuit", level: 2 }, {}, { level: 9, distance: 1 }]
   });
   assert.deepEqual(game.botProfile(1), { algorithm: "pursuit", level: 2, distance: 0.5, activity: 0.5 });
@@ -227,7 +227,8 @@ test("each bot can have its own algorithm and level", () => {
   assert.deepEqual(game.botProfile(3), { algorithm: "utility", level: 9, distance: 1, activity: 0.5 });
   assert.equal(game.botProfile(0), null, "the player has no bot profile");
   assert.equal(game.botLevel(3), 9);
-  assert.equal(game.adaptive, null);
+  assert.equal(game.adaptive, null, "adaptive difficulty is off");
+  assert.ok(new Game(config, seeded(3), box(900, 600)).adaptive, "adaptive difficulty is on by default");
 });
 
 test("adaptive difficulty in a match lowers bot levels after the player keeps dying", () => {

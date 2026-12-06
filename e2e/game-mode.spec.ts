@@ -14,6 +14,8 @@ async function prepare(page: Page, change: (config: GameConfig) => void = () => 
     config.laser.cooldownSeconds = 60;
     config.fog.visionRadius = 10;
     config.fog.fadeWidth = 5;
+    // Crate effects would change the behavior these mode tests exercise.
+    config.crates.enabled = false;
     change(config);
     await route.fulfill({ response, json: config });
   });
@@ -36,6 +38,7 @@ async function prepare(page: Page, change: (config: GameConfig) => void = () => 
 
       if (String(text).startsWith("KILL CAM")) {
         data.killCam = String(text);
+        data.killCamDraws = String(Number(data.killCamDraws ?? 0) + 1);
       }
 
       if (text === "NOVA") {
@@ -205,13 +208,18 @@ test("the mode is kept for new arenas and applied settings, and fog settings are
 
 test("bots in the fog leave a hidden player alone, but shoot back once the player fires", async ({ page }) => {
   await prepare(page, (config) => {
+    // Use a skilled, predictable bot rather than relying on the default algorithm's decisions.
+    config.bots.algorithm = "pursuit";
+    config.bots.level = 10;
+    config.bots.adaptive = false;
+    config.tank.spawnProtectionSeconds = 0;
     config.laser.cooldownSeconds = 2;
-    config.laser.maxBounces = 0;
+    config.laser.maxBounces = 1;
   });
   await chooseMode(page, "fog-of-war");
   await page.getByRole("button", { name: "START", exact: true }).click();
   const botScore = page.locator(".score-row", { hasText: "NOVA" }).locator(".score");
-  // The bot cannot see the player, so its shots go elsewhere.
+  // The bot cannot see the player and does not score while the player stays hidden.
   await page.waitForTimeout(3000);
   await expect(botScore).toHaveText("0");
   await expect(page.locator(".score-row.is-you")).toContainText("ACTIVE");
@@ -283,8 +291,9 @@ test("in Periscope, a bot that destroys the player is shown on the kill cam unti
     config.tank.spawnProtectionSeconds = 0;
     config.bots.algorithm = "pursuit";
     config.bots.level = 10;
+    config.bots.adaptive = false;
     config.laser.cooldownSeconds = 2;
-    config.laser.maxBounces = 0;
+    config.laser.maxBounces = 1;
     config.tank.respawnSeconds = 3;
   });
   await chooseMode(page, "periscope");
@@ -295,6 +304,10 @@ test("in Periscope, a bot that destroys the player is shown on the kill cam unti
   await page.keyboard.up("Space");
   await expect.poll(() => page.locator("#game").evaluate((canvas: HTMLCanvasElement) => canvas.dataset.killCam ?? ""),
     { timeout: 10_000 }).toBe("KILL CAM · NOVA");
+  await expect(page.locator(".score-row.is-you")).toContainText("RESPAWNING");
+  const draws = await page.locator("#game").evaluate((canvas: HTMLCanvasElement) => Number(canvas.dataset.killCamDraws));
+  await expect.poll(() => page.locator("#game").evaluate((canvas: HTMLCanvasElement) =>
+    Number(canvas.dataset.killCamDraws))).toBeGreaterThan(draws);
   await expect(page.locator(".score-row.is-you")).toContainText("RESPAWNING");
   await expect(page.locator(".score-row.is-you")).toContainText("ACTIVE", { timeout: 10_000 });
   await page.locator("#game").evaluate((canvas: HTMLCanvasElement) => {

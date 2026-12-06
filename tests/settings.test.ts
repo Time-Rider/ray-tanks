@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { configFields, configRanges, isNumberField, validateConfig, type GameConfig } from "../src/config.ts";
 import { configFromValues, SettingsDialog } from "../src/settings.ts";
+import { crateModules } from "../src/crates/modules.ts";
 
 const defaults = validateConfig(JSON.parse(readFileSync(new URL("../public/config.json", import.meta.url), "utf8")));
 
@@ -458,7 +459,7 @@ test("settings sliders and number boxes stay in sync", (t) => {
 });
 
 test("each minimum/maximum pair shares one slider scale and is checked by validation", () => {
-  assert.equal(configRanges.length, 3);
+  assert.equal(configRanges.length, 4);
 
   for (const range of configRanges) {
     const [low, high] = [range.minKey, range.maxKey].map((key) =>
@@ -533,13 +534,17 @@ test("bot settings offer the registered algorithms, an adaptive switch, and name
   assert.deepEqual([Reflect.get(thumb, "min"), Reflect.get(thumb, "max"), thumb.value], ["0", "2", "2"]);
   assert.equal(thumb.getAttribute("aria-valuetext"), "Pursuit");
   assert.equal(parts.find((item) => item.className === "settings-choice-value")?.textContent, "Pursuit");
-  assert.equal(fixture.input("bots.adaptive").checked, true);
+  // Adaptive difficulty is an Off/On slider.
+  assert.equal(fixture.input("bots.adaptive").value, "true");
+  assert.equal(fixture.slider("bots.adaptive").value, "1");
+  assert.equal(fixture.descendants(fixture.field("bots.adaptive")).some((item) => item.type === "checkbox"), false);
   assert.equal(fixture.input("bots.level").value, "8");
   const scaleWords = (name: string) => fixture.descendants(fixture.field(name))
     .filter((item) => item.className === "settings-scale").flatMap((scale) => scale.children.map((end) => end.textContent));
   assert.deepEqual(scaleWords("bots.level"), ["Easiest", "Hardest"]);
   assert.deepEqual(scaleWords("bots.distance"), ["Close", "Far"]);
   assert.deepEqual(scaleWords("bots.activity"), ["Holds", "Moves"]);
+  assert.deepEqual(scaleWords("bots.adaptive"), ["Off", "On"]);
 
   // Personality settings are dimmed and disabled for algorithms that ignore them.
   for (const name of ["bots.distance", "bots.activity"]) {
@@ -560,7 +565,8 @@ test("bot settings offer the registered algorithms, an adaptive switch, and name
     assert.equal(fixture.input(name).disabled, false, name);
   }
 
-  fixture.input("bots.adaptive").checked = false;
+  fixture.slider("bots.adaptive").value = "0";
+  fixture.slider("bots.adaptive").dispatchEvent(new Event("input"));
   fixture.input("bots.distance").value = "20";
   fixture.formEvents.dispatchEvent(new Event("submit", { cancelable: true }));
   assert.equal(applied[0].bots.algorithm, "utility");
@@ -584,19 +590,21 @@ test("settings are split into tabs, one per category, and the dialog reopens on 
   const fixture = dialogFixture();
   installDocument(t, fixture.document);
   const settings = new SettingsDialog(fixture.dialog as HTMLDialogElement, fixture.form, defaults, () => {}, () => {});
-  const labels = ["Gameplay", "Modes", "Arena", "Tank", "Laser", "Bots"];
+  const labels = ["Gameplay", "Modes", "Arena", "Tank", "Laser", "Crates", "Bots"];
   const tabs = labels.map((label) => fixture.tab(label));
   const selected = () => labels.filter((_, index) => tabs[index].getAttribute("aria-selected") === "true");
   assert.deepEqual(selected(), ["Gameplay"]);
-  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1, -1], "one tab stop for the tab list");
+  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [0, -1, -1, -1, -1, -1, -1], "one tab stop for the tab list");
   assert.equal(fixture.panelOf("match.durationSeconds").inert, false);
   assert.equal(fixture.panelOf("controls.leaderboardSide"), fixture.panelOf("match.durationSeconds"));
   assert.equal(fixture.panelOf("fog.visionRadius").inert, true);
   assert.equal(fixture.panelOf("periscope.viewRadius"), fixture.panelOf("fog.visionRadius"));
   assert.equal(fixture.panelOf("bots.count").inert, true);
   assert.equal(fixture.panelOf("arena.obstacleMinCount"), fixture.panelOf("arena.width"));
+  assert.equal(fixture.panelOf("crates.enabled").inert, true);
+  assert.equal(fixture.panelOf("crates.resetOnDeath"), fixture.panelOf("crates.luck"));
 
-  tabs[5].dispatchEvent(new Event("click"));
+  tabs[6].dispatchEvent(new Event("click"));
   assert.deepEqual(selected(), ["Bots"]);
   assert.equal(fixture.panelOf("bots.count").inert, false);
   assert.equal(fixture.panelOf("match.durationSeconds").inert, true);
@@ -615,11 +623,12 @@ test("settings are split into tabs, one per category, and the dialog reopens on 
   press("End");
   assert.deepEqual(selected(), ["Bots"]);
   press("ArrowLeft");
-  assert.deepEqual(selected(), ["Laser"]);
+  assert.deepEqual(selected(), ["Crates"]);
+  assert.equal(fixture.panelOf("crates.enabled").inert, false);
 
   settings.show(defaults);
-  assert.deepEqual(selected(), ["Laser"], "reopens where it was left");
-  assert.equal(settings.currentTab, "laser");
+  assert.deepEqual(selected(), ["Crates"], "reopens where it was left");
+  assert.equal(settings.currentTab, "crates");
 });
 
 test("a rejected setting on another tab is brought into view", (t) => {
@@ -642,4 +651,236 @@ test("a rejected setting on another tab is brought into view", (t) => {
   assert.match(fixture.element("#settings-error").textContent, /minimums/);
   assert.equal(settings.currentTab, "arena");
   assert.equal(FakeElement.focused, fixture.input("arena.obstacleMinCount"));
+});
+
+test("crate settings: two-stop switches, a spawn interval pair, named luck ends, and dimming while off", (t) => {
+  const fixture = dialogFixture();
+  installDocument(t, fixture.document);
+  const applied: GameConfig[] = [];
+  const settings = new SettingsDialog(fixture.dialog as HTMLDialogElement, fixture.form,
+    defaults, (config) => applied.push(config), () => {});
+  assert.equal(defaults.crates.luck, 50, "an even mix by default");
+  settings.show(defaults);
+  const dependents = ["crates.spawnMinSeconds", "crates.spawnMaxSeconds", "crates.maxCount", "crates.lifetimeSeconds",
+    "crates.luck", "crates.effectShots", "crates.effectSeconds", "crates.resetOnDeath"];
+  const parts = (name: string) => fixture.descendants(fixture.field(name));
+  const shown = (name: string) => parts(name).find((item) => item.className === "settings-choice-value")?.textContent;
+  const scaleWords = (name: string) => parts(name).filter((item) => item.className === "settings-scale")
+    .flatMap((scale) => scale.children.map((end) => end.textContent));
+  const note = (name: string) => parts(name).find((item) => item.className === "settings-note");
+
+  // Both switches are sliders with an Off and an On stop, not checkboxes.
+  for (const name of ["crates.enabled", "crates.resetOnDeath"]) {
+    const thumb = fixture.slider(name);
+    assert.deepEqual([Reflect.get(thumb, "min"), Reflect.get(thumb, "max")], ["0", "1"], name);
+    assert.deepEqual(scaleWords(name), ["Off", "On"], name);
+    assert.equal(parts(name).some((item) => item.type === "checkbox"), false, name);
+  }
+
+  assert.equal(fixture.input("crates.enabled").value, String(defaults.crates.enabled));
+  assert.equal(shown("crates.enabled"), defaults.crates.enabled ? "On" : "Off");
+  assert.equal(shown("crates.resetOnDeath"), defaults.crates.resetOnDeath ? "On" : "Off");
+  // The spawn interval is one field with a two-thumb slider; luck names its ends.
+  assert.equal(fixture.field("crates.spawnMinSeconds"), fixture.field("crates.spawnMaxSeconds"));
+  assert.equal(fixture.thumbs("crates.spawnMinSeconds").length, 2);
+  assert.deepEqual(scaleWords("crates.luck"), ["Cursed", "Blessed"]);
+  assert.equal(fixture.slider("crates.luck").value, "50");
+
+  const turn = (on: boolean) => {
+    const thumb = fixture.slider("crates.enabled");
+    thumb.value = on ? "1" : "0";
+    thumb.dispatchEvent(new Event("input"));
+  };
+  const dimmed = (on: boolean) => {
+    for (const name of dependents) {
+      assert.equal(fixture.field(name).classList.contains("is-irrelevant"), on, name);
+      assert.equal(fixture.input(name).disabled, on, name);
+      assert.ok(fixture.thumbs(name).every((thumb) => thumb.disabled === on), `${name} thumbs`);
+      assert.equal(note(name)?.hidden, !on, `${name} note`);
+      assert.equal(note(name)?.textContent, "Crates are off.");
+    }
+
+    assert.equal(fixture.field("crates.enabled").classList.contains("is-irrelevant"), false);
+  };
+
+  turn(false);
+  assert.equal(shown("crates.enabled"), "Off");
+  dimmed(true);
+  turn(true);
+  assert.equal(fixture.input("crates.enabled").value, "true");
+  assert.equal(shown("crates.enabled"), "On");
+  dimmed(false);
+
+  fixture.slider("crates.resetOnDeath").value = "0";
+  fixture.slider("crates.resetOnDeath").dispatchEvent(new Event("input"));
+  assert.equal(shown("crates.resetOnDeath"), "Off");
+  fixture.slider("crates.luck").value = "75";
+  fixture.slider("crates.luck").dispatchEvent(new Event("input"));
+  const [low, high] = fixture.thumbs("crates.spawnMinSeconds");
+  low.value = "30";
+  low.dispatchEvent(new Event("input"));
+  high.value = "5";
+  high.dispatchEvent(new Event("input"));
+  fixture.input("crates.effectShots").value = "4";
+  fixture.input("crates.effectSeconds").value = "3";
+  fixture.formEvents.dispatchEvent(new Event("submit", { cancelable: true }));
+  assert.deepEqual(applied[0].crates, {
+    ...defaults.crates,
+    enabled: true,
+    resetOnDeath: false,
+    luck: 75,
+    spawnMinSeconds: 5,
+    spawnMaxSeconds: 30,
+    effectShots: 4,
+    effectSeconds: 3
+  });
+
+  // Reopening shows the applied values; restoring defaults puts every crate setting back.
+  settings.show(applied[0]);
+  assert.equal(shown("crates.enabled"), "On");
+  assert.equal(fixture.slider("crates.luck").value, "75");
+  fixture.element("#settings-reset").dispatchEvent(new Event("click"));
+  assert.equal(fixture.input("crates.enabled").value, String(defaults.crates.enabled));
+  assert.equal(fixture.slider("crates.luck").value, "50");
+  assert.equal(shown("crates.resetOnDeath"), defaults.crates.resetOnDeath ? "On" : "Off");
+});
+
+test("crate settings are validated like the others", () => {
+  const values = valuesFor(defaults);
+  values["crates.enabled"] = "true";
+  values["crates.resetOnDeath"] = "false";
+  const updated = configFromValues(defaults, values);
+  assert.equal(updated.crates.enabled, true);
+  assert.equal(updated.crates.resetOnDeath, false);
+  assert.equal(defaults.crates.resetOnDeath, true, "defaults are not changed");
+
+  for (const [name, value, message] of [
+    ["crates.enabled", "on", /Crates must be on or off/],
+    ["crates.luck", "101", /crates\.luck must be an integer between 0 and 100/],
+    ["crates.maxCount", "0", /crates\.maxCount must be an integer between 1 and 10/],
+    ["crates.effectShots", "2.5", /crates\.effectShots must be an integer/],
+    ["crates.effectSeconds", "0", /crates\.effectSeconds must be a number between 1 and 60/],
+    ["crates.lifetimeSeconds", "", /Crate lifetime is required/]
+  ] as const) {
+    const wrong = { ...valuesFor(defaults), [name]: value };
+    assert.throws(() => configFromValues(defaults, wrong), message, name);
+  }
+
+  assert.throws(() => validateConfig({ ...structuredClone(defaults), crates: undefined }), /"crates" is missing/);
+});
+
+test("the Crates tab opens a list of every kind of crate, each with its icon, name, description, and switch", (t) => {
+  const fixture = dialogFixture();
+  installDocument(t, fixture.document);
+  const applied: GameConfig[] = [];
+  const settings = new SettingsDialog(fixture.dialog as HTMLDialogElement, fixture.form,
+    defaults, (config) => applied.push(config), () => {});
+  settings.show(defaults);
+  settings.selectTab("crates");
+  const kinds = crateModules();
+  const field = fixture.field("crates.disabled");
+  const parts = fixture.descendants(field);
+  const open = parts.find((item) => item.textContent === "CHOOSE CRATES ›");
+  const count = () => parts.find((item) => item.className === "settings-choice-value")?.textContent;
+  assert.ok(open);
+  assert.equal(count(), `${kinds.length} of ${kinds.length} on`);
+  const panel = fixture.panelOf("crates.disabled");
+  const view = fixture.descendants(panel).find((item) => item.className === "settings-subview");
+  assert.ok(view);
+  assert.equal(view.hidden, true);
+
+  open.dispatchEvent(new Event("click"));
+  assert.equal(view.hidden, false);
+  assert.ok(panel.classList.contains("has-view"), "the view covers the tab's settings");
+  const rows = fixture.descendants(view).filter((item) => item.className === "crate-row");
+  assert.equal(rows.length, kinds.length);
+  const switches = fixture.descendants(view).filter((item) => item.className === "crate-switch");
+  assert.equal(FakeElement.focused, switches[0]);
+
+  kinds.forEach((kind, index) => {
+    const texts = fixture.descendants(rows[index]).map((item) => [item.className, item.textContent]);
+    assert.deepEqual(texts.find(([name]) => name === "crate-icon"), ["crate-icon", kind.symbol]);
+    assert.deepEqual(texts.find(([name]) => name === "crate-name"), ["crate-name", kind.name]);
+    assert.deepEqual(texts.find(([name]) => name === "crate-description"), ["crate-description", kind.description]);
+    assert.equal(switches[index].checked, true, `${kind.id} starts on`);
+    assert.equal(switches[index].getAttribute("role"), "switch");
+  });
+
+  // Turning two kinds off writes their ids and updates the counts.
+  for (const index of [0, 2]) {
+    switches[index].checked = false;
+    switches[index].dispatchEvent(new Event("change"));
+  }
+
+  assert.equal(fixture.input("crates.disabled").value, `${kinds[0].id},${kinds[2].id}`);
+  assert.equal(count(), `${kinds.length - 2} of ${kinds.length} on`);
+  const back = fixture.descendants(view).find((item) => item.textContent === "‹ BACK");
+  back?.dispatchEvent(new Event("click"));
+  assert.equal(view.hidden, true);
+  assert.equal(panel.classList.contains("has-view"), false);
+  assert.equal(FakeElement.focused, open, "the focus returns to the button");
+
+  fixture.formEvents.dispatchEvent(new Event("submit", { cancelable: true }));
+  assert.deepEqual(applied[0].crates.disabled, [kinds[0].id, kinds[2].id]);
+  assert.deepEqual(defaults.crates.disabled, [], "defaults are not changed");
+
+  // Reopened, the switches show the applied choice; Restore Defaults turns every kind on again.
+  settings.show(applied[0]);
+  assert.deepEqual(switches.map((item) => item.checked), kinds.map((_, index) => index !== 0 && index !== 2));
+  fixture.element("#settings-reset").dispatchEvent(new Event("click"));
+  assert.ok(switches.every((item) => item.checked));
+  assert.equal(count(), `${kinds.length} of ${kinds.length} on`);
+
+  // Leaving the tab, or reopening the dialog, shows the tab's settings again.
+  open.dispatchEvent(new Event("click"));
+  settings.selectTab("bots");
+  assert.equal(view.hidden, true);
+  settings.selectTab("crates");
+  open.dispatchEvent(new Event("click"));
+  settings.show(defaults);
+  assert.equal(view.hidden, true);
+
+  // With crates off, the button is disabled with the other crate settings.
+  const enabled = fixture.slider("crates.enabled");
+  enabled.value = "0";
+  enabled.dispatchEvent(new Event("input"));
+  assert.equal(open.disabled, true);
+  assert.ok(field.classList.contains("is-irrelevant"));
+});
+
+test("the crate list is read from and written to the form as comma-separated ids", () => {
+  const values = valuesFor({ ...defaults, crates: { ...defaults.crates, disabled: ["firecracker", "megabeam"] } });
+  assert.equal(values["crates.disabled"], "firecracker,megabeam");
+  assert.deepEqual(configFromValues(defaults, values).crates.disabled, ["firecracker", "megabeam"]);
+  assert.deepEqual(configFromValues(defaults, { ...values, "crates.disabled": "" }).crates.disabled, []);
+  assert.throws(() => validateConfig({ ...structuredClone(defaults), crates: { ...defaults.crates, disabled: "firecracker" } }),
+    /crates\.disabled must be a list of crate ids/);
+  assert.throws(() => validateConfig({ ...structuredClone(defaults), crates: { ...defaults.crates, disabled: [3] } }),
+    /crates\.disabled must be a list of crate ids/);
+});
+
+test("the crate list puts good crates and bad crates in separate groups, good first, each with its own count", (t) => {
+  const fixture = dialogFixture();
+  installDocument(t, fixture.document);
+  const settings = new SettingsDialog(fixture.dialog as HTMLDialogElement, fixture.form, defaults, () => {}, () => {});
+  settings.show(defaults);
+  const panel = fixture.panelOf("crates.disabled");
+  const groups = fixture.descendants(panel).filter((item) => item.className.startsWith("crate-group is-"));
+  assert.deepEqual(groups.map((group) => group.className), ["crate-group is-good", "crate-group is-bad"]);
+  const names = (group: (typeof groups)[number]) =>
+    fixture.descendants(group).filter((item) => item.className === "crate-name").map((item) => item.textContent);
+  const kinds = crateModules();
+  assert.deepEqual(names(groups[0]), kinds.filter((kind) => kind.effect === "good").map((kind) => kind.name));
+  assert.deepEqual(names(groups[1]), kinds.filter((kind) => kind.effect === "bad").map((kind) => kind.name));
+  const count = (group: (typeof groups)[number]) =>
+    fixture.descendants(group).find((item) => item.className === "crate-group-count")?.textContent;
+  const bad = kinds.filter((kind) => kind.effect === "bad").length;
+  assert.equal(count(groups[1]), `${bad} of ${bad} on`);
+  const badSwitch = fixture.descendants(groups[1]).find((item) => item.className === "crate-switch");
+  assert.ok(badSwitch);
+  badSwitch.checked = false;
+  badSwitch.dispatchEvent(new Event("change"));
+  assert.equal(count(groups[1]), `${bad - 1} of ${bad} on`);
+  const good = kinds.length - bad;
+  assert.equal(count(groups[0]), `${good} of ${good} on`);
 });

@@ -29,7 +29,7 @@ function makeGame(): { game: Game; player: Tank; bot: Tank; seen: Map<number, nu
   config.bots = { ...config.bots, count: 1 };
   config.tank = { ...config.tank, speed: 1, reverseSpeed: 1, spawnProtectionSeconds: 0 };
   config.fog = { ...config.fog, botMemorySeconds: 4 };
-  config.laser = { ...config.laser, maxBounces: 0 };
+  config.laser = { ...config.laser, maxBounces: 1 };
   const game = new Game(config, () => 0.5, arena);
   const [player, bot] = game.tanks;
   assert.deepEqual([player.position, bot.position], [{ x: 200, y: 200 }, { x: 1000, y: 600 }]);
@@ -170,7 +170,7 @@ test("in Periscope, the shot that destroys the player shows where the killer is,
   const config = structuredClone(defaults);
   config.bots = { ...config.bots, count: 1 };
   config.tank = { ...config.tank, speed: 1, reverseSpeed: 1, spawnProtectionSeconds: 0 };
-  config.laser = { ...config.laser, maxBounces: 0 };
+  config.laser = { ...config.laser, maxBounces: 1 };
   config.periscope = { viewRadius: 160 };
   const game = new Game(config, () => 0.5, arena);
   const periscope = gameMode("periscope");

@@ -34,7 +34,7 @@
     "level": 5,
     "distance": 50,
     "activity": 50,
-    "adaptive": false
+    "adaptive": true
   },
   "fog": {
     "visionRadius": 180,
@@ -46,6 +46,18 @@
   },
   "periscope": {
     "viewRadius": 160
+  },
+  "crates": {
+    "enabled": true,
+    "spawnMinSeconds": 12,
+    "spawnMaxSeconds": 18,
+    "maxCount": 2,
+    "lifetimeSeconds": 25,
+    "luck": 50,
+    "effectShots": 3,
+    "effectSeconds": 8,
+    "resetOnDeath": true,
+    "disabled": []
   },
   "controls": {
     "steeringSide": "left",

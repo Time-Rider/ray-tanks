@@ -91,7 +91,8 @@ export interface Contact {
 export function contacts(
   game: Game, awareness: BotAwareness | undefined, center: Vector, viewRadius: number, memorySeconds: number
 ): Contact[] {
-  return game.tanks.filter((tank) => tank.id !== 0).map((tank) => {
+  // The player's phantoms, if any, look like enemies here too.
+  return game.tanksSeenBy(0).filter((tank) => tank.id !== 0).map((tank) => {
     const sighting = awareness?.sighting(tank.id);
 
     if (!tank.alive) {
@@ -169,11 +170,14 @@ class Tracker {
     this.memorySeconds = game.config.fog.botMemorySeconds;
     this.camera = new FollowCamera(game, viewRadius);
     game.onShot((shot) => {
-      if (shot.hitId === 0) {
-        this.killerId = shot.shooterId;
-      } else if (shot.shooterId === 0 && shot.hitId !== null) {
-        const victim = game.tanks[shot.hitId];
-        this.kills.push({ name: victim.name, color: victim.color, position: { ...victim.position }, time: shot.time });
+      // The tank credited (a mirror may turn a beam back) is the killer.
+      for (const { id, by } of shot.hits) {
+        if (id === 0) {
+          this.killerId = by;
+        } else if (by === 0) {
+          const victim = game.tanks[id];
+          this.kills.push({ name: victim.name, color: victim.color, position: { ...victim.position }, time: shot.time });
+        }
       }
     });
   }

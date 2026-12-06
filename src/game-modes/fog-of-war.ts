@@ -273,7 +273,9 @@ export class FogOfWar implements Perception {
     this.spawnedAt = observer.spawnedAt;
     this.lastPosition = { ...observer.position };
     this.stopListening = game.onShot((shot: Shot) => {
-      this.trails.push({ points: shot.points, time: shot.time });
+      for (const points of shot.beams) {
+        this.trails.push({ points, time: shot.time });
+      }
     });
   }
 
